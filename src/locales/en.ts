@@ -427,6 +427,7 @@ export const en: Translation = {
   privateSettingsResetInherit: "Reset to Follow Normal Space",
   privateSettingsResetSuccess: "Reset to follow Normal Space successfully",
   exportIncludeCredentials: "Include sync accounts & credentials (WebDAV password & Git token)",
+  exportSpaceRequired: "Select at least one space to export.",
   exportCredentialsWarning: "⚠️ The exported backup file will contain your private sync tokens and passwords. Keep it safe and never share it publicly!",
   importRestoredCredentials: "including sync credentials",
   errorBoundaryTitle: "Something went wrong",

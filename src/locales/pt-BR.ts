@@ -423,6 +423,7 @@ export const ptBR: Translation = {
   privateSettingsResetInherit: 'Voltar a herdar do espaço padrão',
   privateSettingsResetSuccess: 'Configurações vinculadas novamente ao espaço padrão',
   exportIncludeCredentials: 'Incluir credenciais de contas (senha WebDAV e tokens do Git)',
+  exportSpaceRequired: 'Selecione pelo menos um espaço para exportar.',
   exportCredentialsWarning: '⚠️ O arquivo de backup conterá senhas e tokens confidenciais. Guarde-o em local seguro!',
   importRestoredCredentials: 'Com credenciais de sincronização',
   errorBoundaryTitle: 'Ocorreu um problema ao exibir a página',

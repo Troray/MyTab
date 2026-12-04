@@ -427,6 +427,7 @@ export const zhTW: Translation = {
   privateSettingsResetInherit: "恢復跟隨普通空間",
   privateSettingsResetSuccess: "已恢復跟隨普通空間",
   exportIncludeCredentials: "包含同步帳戶與憑證 (含 WebDAV 密碼與 Git 存取權杖)",
+  exportSpaceRequired: "請至少選擇一個要匯出的空間。",
   exportCredentialsWarning: "⚠️ 匯出的備份檔案將包含您的私有同步權杖與密碼，請妥善保管，切勿在公開網路傳播或分享給他人！",
   importRestoredCredentials: "含同步帳戶與憑證",
   errorBoundaryTitle: "頁面渲染遇到問題",

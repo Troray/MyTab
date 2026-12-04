@@ -423,6 +423,7 @@ export const es: Translation = {
   privateSettingsResetInherit: 'Heredar del espacio normal',
   privateSettingsResetSuccess: 'Ajustes vinculados de nuevo al espacio normal',
   exportIncludeCredentials: 'Incluir credenciales de cuentas (contraseña WebDAV y tokens Git)',
+  exportSpaceRequired: 'Selecciona al menos un espacio para exportar.',
   exportCredentialsWarning: '⚠️ El archivo de copia contendrá contraseñas y tokens privados. ¡Guárdalo en un lugar seguro!',
   importRestoredCredentials: 'Con credenciales de sincronización',
   errorBoundaryTitle: 'Problema al renderizar la página',

@@ -427,6 +427,7 @@ export const ko: Translation = {
   privateSettingsResetInherit: "?? ?? ?? ???",
   privateSettingsResetSuccess: "?? ?? ??? ???? ????????",
   exportIncludeCredentials: "동기화 계정 및 자격 증명 포함 (WebDAV 비밀번호 및 Git 토큰)",
+  exportSpaceRequired: "내보낼 공간을 하나 이상 선택하세요.",
   exportCredentialsWarning: "⚠️ 내보낸 백업 파일에는 비공개 동기화 토큰과 비밀번호가 포함됩니다. 안전하게 보관하고 절대 공개적으로 공유하지 마세요!",
   importRestoredCredentials: "동기화 자격 증명 포함",
   errorBoundaryTitle: "문제가 발생했습니다",

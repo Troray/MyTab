@@ -423,6 +423,7 @@ export const pl: Translation = {
   privateSettingsResetInherit: 'Przywróć dziedziczenie ze zwykłej przestrzeni',
   privateSettingsResetSuccess: 'Ustawienia ponownie połączone ze zwykłą przestrzenią',
   exportIncludeCredentials: 'Dołącz dane kont (hasło WebDAV i tokeny Git)',
+  exportSpaceRequired: 'Wybierz co najmniej jedną przestrzeń do eksportu.',
   exportCredentialsWarning: '⚠️ Plik kopii będzie zawierał prywatne hasła i tokeny dostępu. Zabezpiecz go starannie!',
   importRestoredCredentials: 'Z danymi synchronizacji',
   errorBoundaryTitle: 'Wystąpił problem z wyświetleniem strony',

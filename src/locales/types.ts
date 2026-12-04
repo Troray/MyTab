@@ -425,6 +425,7 @@ export interface Translation {
   privateSettingsResetInherit: string;
   privateSettingsResetSuccess: string;
   exportIncludeCredentials: string;
+  exportSpaceRequired: string;
   exportCredentialsWarning: string;
   importRestoredCredentials: string;
   errorBoundaryTitle: string;

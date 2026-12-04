@@ -423,6 +423,7 @@ export const tr: Translation = {
   privateSettingsResetInherit: 'Normal alandan devralmaya dön',
   privateSettingsResetSuccess: 'Ayarlar tekrar normal alana bağlandı',
   exportIncludeCredentials: 'Hesap kimlik bilgilerini dahil et (WebDAV şifresi ve Git erişim belirteçleri)',
+  exportSpaceRequired: 'Dışa aktarmak için en az bir alan seçin.',
   exportCredentialsWarning: '⚠️ Dışa aktarılan dosya özel şifrelerinizi içerecektir. Lütfen dosyayı güvenli bir yerde saklayın!',
   importRestoredCredentials: 'Senkronizasyon kimlik bilgileri dahil',
   errorBoundaryTitle: 'Sayfa yüklenirken bir sorun oluştu',

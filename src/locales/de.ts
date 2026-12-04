@@ -423,6 +423,7 @@ export const de: Translation = {
   privateSettingsResetInherit: 'Vom Standardbereich erben',
   privateSettingsResetSuccess: 'Einstellungen wieder an Standardbereich gekoppelt',
   exportIncludeCredentials: 'Zugangsdaten mitexportieren (inkl. WebDAV-Passwort & Git-Token)',
+  exportSpaceRequired: 'Wählen Sie mindestens einen Bereich zum Exportieren aus.',
   exportCredentialsWarning: '⚠️ Die Sicherung enthält vertrauliche Tokens und Passwörter. Bitte sicher aufbewahren!',
   importRestoredCredentials: 'Mit Synchronisations-Zugangsdaten',
   errorBoundaryTitle: 'Darstellungsfehler aufgetreten',

@@ -423,6 +423,7 @@ export const it: Translation = {
   privateSettingsResetInherit: 'Torna a ereditare dallo spazio normale',
   privateSettingsResetSuccess: 'Impostazioni ricollegate allo spazio normale',
   exportIncludeCredentials: 'Includi credenziali degli account (password WebDAV e token Git)',
+  exportSpaceRequired: 'Seleziona almeno uno spazio da esportare.',
   exportCredentialsWarning: '⚠️ Il file esportato conterrà token e password riservati. Conservalo con cura!',
   importRestoredCredentials: 'Con credenziali di sincronizzazione',
   errorBoundaryTitle: 'Si è verificato un problema nella pagina',

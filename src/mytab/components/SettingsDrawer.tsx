@@ -49,6 +49,7 @@ import { resolveBestSyncProvider } from '../../utils/syncHelper';
 import { UnsplashTopicModal } from './UnsplashTopicModal';
 import { ToggleSwitch } from './ToggleSwitch';
 import { fetchUnsplashRandomPhoto, preloadImage } from '../../services/unsplash';
+import { buildBackupExportOptions } from '../../utils/backupExport';
 
 const LOCKED_LAYOUT_SETTING_KEYS = new Set<keyof ThemeSettings>([
   'cardBlur',
@@ -380,7 +381,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   };
 
   const handleExport = async () => {
-    const json = await exportAllData();
+    const options = buildBackupExportOptions(exportNormal, exportPrivate, exportCredentials);
+    if (!options) {
+      setImportStatus({ success: false, text: t('exportSpaceRequired', settings.language) });
+      return;
+    }
+
+    const json = await exportAllData(options.profiles, options.includeCredentials);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

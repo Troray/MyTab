@@ -45,6 +45,9 @@ const {
   getProfileData,
   savePageLocked,
   STORAGE_KEYS,
+  saveWebdavConfig,
+  saveGitConfig,
+  saveProfileSyncSettings,
   saveActiveCategory,
   savePageCategoryMap,
   saveCategories,
@@ -53,6 +56,7 @@ const {
   exportAllData,
   importData,
 } = await import('../src/services/storage.ts');
+const { buildBackupExportOptions } = await import('../src/utils/backupExport.ts');
 
 const {
   buildSyncPayload,
@@ -328,6 +332,80 @@ test('Grid Pages Backup: exportAllData and importData preserve isPageLocked', as
   const result = await importData(backup);
   assert.equal(result.success, true);
   assert.equal((await loadAppState('normal')).isPageLocked, true);
+});
+
+test('Backup Export: selected spaces and credential option map to export arguments', () => {
+  assert.deepEqual(buildBackupExportOptions(true, false, false), {
+    profiles: ['normal'],
+    includeCredentials: false,
+  });
+  assert.deepEqual(buildBackupExportOptions(false, true, true), {
+    profiles: ['private'],
+    includeCredentials: true,
+  });
+  assert.deepEqual(buildBackupExportOptions(true, true, true), {
+    profiles: ['normal', 'private'],
+    includeCredentials: true,
+  });
+  assert.equal(buildBackupExportOptions(false, false, true), null);
+});
+
+test('Backup Export: credentials are included only when explicitly requested', async () => {
+  mockStorage.clear();
+  const webdavPassword = 'dav-backup-test-secret';
+  const gitToken = 'git-backup-test-secret';
+  const syncSettings = { normal: false, private: true };
+
+  await saveWebdavConfig({
+    enabled: true,
+    url: 'https://dav.example.com',
+    username: 'backup-user',
+    password: webdavPassword,
+    syncPath: '/mytab/backup.json',
+    autoSync: false,
+    conflictStrategy: 'merge',
+  });
+  await saveGitConfig({
+    enabled: true,
+    provider: 'github',
+    autoSync: false,
+    mode: 'repo',
+    owner: 'backup-owner',
+    repo: 'mytab-backup',
+    branch: 'main',
+    path: 'mytab-backup.json',
+    token: gitToken,
+  });
+  await saveProfileSyncSettings(syncSettings);
+
+  const normalOnly = buildBackupExportOptions(true, false, false);
+  const withoutCredentials = await exportAllData(normalOnly.profiles, normalOnly.includeCredentials);
+  const safePayload = JSON.parse(withoutCredentials);
+  assert.ok(safePayload.profiles.normal);
+  assert.equal(safePayload.profiles.private, undefined);
+  assert.equal(safePayload.webdav, undefined);
+  assert.equal(safePayload.git, undefined);
+  assert.equal(safePayload.syncSettings, undefined);
+  assert.equal(withoutCredentials.includes(webdavPassword), false);
+  assert.equal(withoutCredentials.includes(gitToken), false);
+
+  const bothWithCredentials = buildBackupExportOptions(true, true, true);
+  const withCredentials = await exportAllData(
+    bothWithCredentials.profiles,
+    bothWithCredentials.includeCredentials
+  );
+  const fullPayload = JSON.parse(withCredentials);
+  assert.ok(fullPayload.profiles.normal);
+  assert.ok(fullPayload.profiles.private);
+  assert.equal(fullPayload.hasCredentials, true);
+  assert.equal(fullPayload.webdav.password, webdavPassword);
+  assert.equal(fullPayload.git.token, gitToken);
+  assert.deepEqual(fullPayload.syncSettings, syncSettings);
+
+  const privateOnly = buildBackupExportOptions(false, true, false);
+  const privatePayload = JSON.parse(await exportAllData(privateOnly.profiles, privateOnly.includeCredentials));
+  assert.equal(privatePayload.profiles.normal, undefined);
+  assert.ok(privatePayload.profiles.private);
 });
 
 test('Grid Pages Sync: isPageLocked is preserved across payload and conflict strategies', () => {

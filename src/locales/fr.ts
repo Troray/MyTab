@@ -427,6 +427,7 @@ export const fr: Translation = {
   privateSettingsResetInherit: "Suivre l’espace normal",
   privateSettingsResetSuccess: "Rétabli pour suivre l’espace normal",
   exportIncludeCredentials: "Inclure les comptes et identifiants de synchronisation (mot de passe WebDAV et jeton Git)",
+  exportSpaceRequired: "Sélectionnez au moins un espace à exporter.",
   exportCredentialsWarning: "⚠️ Le fichier de sauvegarde exporté contiendra vos jetons et mots de passe privés. Conservez-le en lieu sûr et ne le partagez jamais publiquement !",
   importRestoredCredentials: "avec identifiants de synchronisation",
   errorBoundaryTitle: "Un problème est survenu",

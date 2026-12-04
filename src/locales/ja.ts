@@ -427,6 +427,7 @@ export const ja: Translation = {
   privateSettingsResetInherit: "通常空間の設定に従う",
   privateSettingsResetSuccess: "通常空間の設定に従うようリセットしました",
   exportIncludeCredentials: "同期アカウントと認証情報を含む (WebDAVパスワード・Gitトークン)",
+  exportSpaceRequired: "エクスポートするスペースを1つ以上選択してください。",
   exportCredentialsWarning: "⚠️ エクスポートされたバックアップファイルにはプライベートな同期トークンとパスワードが含まれます。安全に保管し、公開・共有しないでください！",
   importRestoredCredentials: "同期認証情報を含む",
   errorBoundaryTitle: "問題が発生しました",

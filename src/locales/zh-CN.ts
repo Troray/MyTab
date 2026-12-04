@@ -427,6 +427,7 @@ export const zhCN: Translation = {
   privateSettingsResetInherit: "恢复跟随普通空间",
   privateSettingsResetSuccess: "已恢复跟随普通空间",
   exportIncludeCredentials: "包含同步账户与凭证 (含 WebDAV 密码与 Git 访问令牌)",
+  exportSpaceRequired: "请至少选择一个要导出的空间。",
   exportCredentialsWarning: "⚠️ 导出的备份文件将包含您的私有同步令牌与密码，请妥善保管，切勿在公开网络传播或分享给他人！",
   importRestoredCredentials: "含同步账户与凭证",
   errorBoundaryTitle: "页面渲染遇到问题",
