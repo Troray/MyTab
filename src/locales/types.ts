@@ -582,6 +582,11 @@ export interface Translation {
   freeLayoutAddWidget?: string;
   freeLayoutLock?: string;
   freeLayoutUnlock?: string;
+  pageLock?: string;
+  pageUnlock?: string;
+  pageLockTooltip?: string;
+  pageUnlockTooltip?: string;
+  pageLockedHint?: string;
   freeLayoutWidgetClock?: string;
   freeLayoutWidgetDate?: string;
   freeLayoutWidgetLunar?: string;

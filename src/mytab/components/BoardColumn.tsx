@@ -15,6 +15,7 @@ interface BoardColumnProps {
   resolvedColors?: ResolvedTextColors;
   isLight?: boolean;
   isEditing?: boolean;
+  isPageLocked?: boolean;
   onOpenSite: (url: string) => void;
   onEditSite: (site: SiteItem) => void;
   onDeleteSite: (siteId: string) => void;
@@ -39,6 +40,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
   resolvedColors,
   isLight: propsIsLight,
   isEditing = false,
+  isPageLocked = false,
   onOpenSite,
   onEditSite,
   onDeleteSite,
@@ -53,6 +55,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
   onDrop,
   onDragEnd,
 }) => {
+  const canEdit = isEditing && !isPageLocked;
   const isLight =
     propsIsLight !== undefined
       ? propsIsLight
@@ -67,6 +70,37 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
     | null
   >(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const handleEditSite = (site: SiteItem) => {
+    if (isPageLocked) return;
+    onEditSite(site);
+  };
+
+  const handleDeleteSite = (siteId: string) => {
+    if (isPageLocked) return;
+    onDeleteSite(siteId);
+  };
+
+  const handleAddSite = () => {
+    if (isPageLocked) return;
+    onAddSiteToCategory(category.id);
+  };
+
+  const handleEditCategory = () => {
+    if (isPageLocked) return;
+    onEditCategory(category);
+  };
+
+  const handleDeleteCategory = () => {
+    if (isPageLocked) return;
+    onDeleteCategory?.(category.id);
+  };
+
+  useEffect(() => {
+    if (isPageLocked) {
+      setActiveMenu(null);
+    }
+  }, [isPageLocked]);
 
   useEffect(() => {
     if (!activeMenu) return;
@@ -108,7 +142,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
   };
 
   const handleCategoryContextMenu = (e: React.MouseEvent) => {
-    if (category.id === 'uncategorized') return;
+    if (isPageLocked || category.id === 'uncategorized') return;
     e.preventDefault();
     e.stopPropagation();
     const menuWidth = 136;
@@ -172,7 +206,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
     <div
       style={cardBgStyle}
       onDragOver={(e) => {
-        if (isEditing) {
+        if (canEdit) {
           e.preventDefault();
           if (e.target === e.currentTarget) {
             onDragOverColumn?.(e, category.id);
@@ -180,7 +214,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
         }
       }}
       onDrop={(e) => {
-        if (isEditing) {
+        if (canEdit) {
           e.preventDefault();
           if (e.target === e.currentTarget) {
             onDrop?.(e, category.id);
@@ -191,13 +225,13 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
       className={`w-full flex flex-col rounded-2xl pt-3 px-3.5 pb-3 border duration-0 ${
         showCardBg
           ? isLight
-            ? isEditing
+            ? canEdit
               ? 'border-blue-500/30 ring-1 ring-blue-500/20 shadow-md shadow-black/[0.04]'
               : 'border-transparent hover:border-transparent shadow-md shadow-black/[0.04] hover:shadow-lg hover:shadow-black/10'
-            : isEditing
+            : canEdit
               ? 'border-blue-400/30 ring-1 ring-blue-400/20 shadow-md shadow-black/20'
               : 'border-white/10 hover:border-white/30 shadow-md shadow-black/20 hover:shadow-lg hover:shadow-black/40'
-          : isEditing
+          : canEdit
             ? isLight
               ? 'border border-dashed border-blue-500/40 bg-white/20'
               : 'border border-dashed border-blue-400/40 bg-white/[0.04]'
@@ -230,7 +264,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
         </h3>
 
         {/* Category Actions: Only shown on hover during Edit Mode */}
-        {isEditing && (
+        {canEdit && (
           <div
             className={`flex items-center gap-1 opacity-0 group-hover/header:opacity-100 transition-opacity duration-150 ${
               titleAlign === 'center'
@@ -242,7 +276,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
           >
             {category.id !== 'uncategorized' && (
               <button
-                onClick={() => onEditCategory(category)}
+                onClick={handleEditCategory}
                 className={`p-1 rounded-md transition-colors cursor-pointer ${
                   isDarkText
                     ? 'hover:bg-black/5 text-slate-400 hover:text-slate-800'
@@ -256,7 +290,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
             )}
             {!category.isDefault && onDeleteCategory && (
               <button
-                onClick={() => onDeleteCategory(category.id)}
+                onClick={handleDeleteCategory}
                 className={`p-1 rounded-md transition-colors cursor-pointer ${
                   isDarkText
                     ? 'text-slate-400 hover:text-red-600 hover:bg-red-500/10'
@@ -275,12 +309,12 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
       {/* Sites List */}
       <div
         className={`py-0.5 rounded-xl transition-colors duration-150 ${
-          isEditing && isThisColTarget && sites.length === 0
+          canEdit && isThisColTarget && sites.length === 0
             ? 'ring-2 ring-blue-500/50 bg-blue-500/[0.08]'
             : ''
         }`}
         onDragOver={(e) => {
-          if (isEditing) {
+          if (canEdit) {
             e.preventDefault();
             // Only handle column-level dragover when the pointer is directly on
             // the container background (not on any child item or indicator line).
@@ -290,7 +324,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
           }
         }}
         onDrop={(e) => {
-          if (isEditing) {
+          if (canEdit) {
             e.preventDefault();
             onDrop?.(e, category.id);
           }
@@ -299,7 +333,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
         {sites.length === 0 ? (
           <div
             className={`py-4 text-center text-xs rounded-lg transition-colors select-none border border-dashed ${
-              isEditing && isThisColTarget
+              canEdit && isThisColTarget
                 ? 'border-blue-500/60 bg-blue-500/10 text-blue-500 font-medium'
                 : 'border-transparent opacity-40'
             }`}
@@ -326,33 +360,33 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
               <div
                 key={site.id}
                 data-tour={index === 0 && siteIdx === 0 ? 'board-card' : undefined}
-                draggable={isEditing}
+                draggable={canEdit}
                 aria-label={site.title}
-                aria-roledescription={isEditing ? 'draggable shortcut' : undefined}
-                tabIndex={isEditing ? 0 : undefined}
+                aria-roledescription={canEdit ? 'draggable shortcut' : undefined}
+                tabIndex={canEdit ? 0 : undefined}
                 onDragStart={(e) => {
-                  if (isEditing) {
+                  if (canEdit) {
                     setActiveMenu(null);
                     onDragStart?.(e, site.id, category.id);
                   }
                 }}
                 onContextMenu={(e) => handleSiteContextMenu(e, site)}
                 onDragOver={(e) => {
-                  if (isEditing) {
+                  if (canEdit) {
                     e.preventDefault();
                     e.stopPropagation();
                     onDragOverSite?.(e, site.id, category.id, siteIdx);
                   }
                 }}
                 onDrop={(e) => {
-                  if (isEditing) {
+                  if (canEdit) {
                     e.preventDefault();
                     e.stopPropagation();
                     onDrop?.(e, category.id);
                   }
                 }}
                 onDragEnd={() => {
-                  if (isEditing) {
+                  if (canEdit) {
                     onDragEnd?.();
                   }
                 }}
@@ -366,9 +400,9 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
                     : undefined
                 }
                 className={`group/item board-site-row relative flex items-center justify-between px-2 -mx-1 rounded-lg duration-0 transition-colors ${
-                  isBeingDragged ? 'opacity-30' : 'opacity-100'
+                  canEdit && isBeingDragged ? 'opacity-30' : 'opacity-100'
                 } ${
-                  isEditing
+                  canEdit
                     ? 'cursor-grab active:cursor-grabbing select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-400/60 rounded-lg'
                     : 'cursor-pointer'
                 } ${
@@ -377,24 +411,24 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
                     : 'hover:bg-white/[0.14] active:bg-white/[0.18]'
                 }`}
                 onClick={() => {
-                  if (!isEditing) {
+                  if (!canEdit) {
                     onOpenSite(targetUrl);
                   }
                 }}
               >
                 {/* Zero-layout-shift Drop Indicator: Above
                    Rendered absolute inside the item row so the DOM layout never shifts during dragover */}
-                {showLineAbove && (
+                {canEdit && showLineAbove && (
                   <div className="absolute -top-[1.5px] left-1 right-1 h-[3px] bg-blue-500 rounded-full shadow-sm shadow-blue-500/50 pointer-events-none z-20" />
                 )}
 
                 {/* Zero-layout-shift Drop Indicator: Below (only for the last item when appending to end) */}
-                {showLineBelow && (
+                {canEdit && showLineBelow && (
                   <div className="absolute -bottom-[1.5px] left-1 right-1 h-[3px] bg-blue-500 rounded-full shadow-sm shadow-blue-500/50 pointer-events-none z-20" />
                 )}
 
                 {/* Grip Handle for visual drag affordance in Edit Mode */}
-                {isEditing && (
+                {canEdit && (
                   <GripVertical className="w-3.5 h-3.5 -ml-1 mr-1 flex-shrink-0 opacity-25 group-hover/item:opacity-75 transition-opacity pointer-events-none" />
                 )}
 
@@ -467,13 +501,13 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
                 </div>
 
                 {/* Site Action Icons: Only shown on hover during Edit Mode */}
-                {isEditing && (
+                {canEdit && (
                   <div
                     className="flex items-center gap-0.5 opacity-0 group-hover/item:opacity-100 transition-opacity duration-150"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
-                      onClick={() => onEditSite(site)}
+                      onClick={() => handleEditSite(site)}
                       className={`p-0.5 rounded transition-colors cursor-pointer ${
                         isDarkText
                           ? 'text-slate-400 hover:text-slate-800 hover:bg-black/5'
@@ -485,7 +519,7 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
                       <Pencil className="w-3 h-3" />
                     </button>
                     <button
-                      onClick={() => onDeleteSite(site.id)}
+                      onClick={() => handleDeleteSite(site.id)}
                       className={`p-0.5 rounded transition-colors cursor-pointer ${
                         isDarkText
                           ? 'text-slate-400 hover:text-red-600 hover:bg-red-500/10'
@@ -505,10 +539,10 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
       </div>
 
       {/* Quick Add Site Button: Only shown in Edit Mode (Minimalist '+' icon button) */}
-      {isEditing && (
+      {canEdit && (
         <div className="mt-2 pt-1 border-t border-dashed border-black/10 dark:border-white/10 flex justify-center animate-fade-in">
           <button
-            onClick={() => onAddSiteToCategory(category.id)}
+            onClick={handleAddSite}
             className={`p-1.5 rounded-full transition-all duration-150 cursor-pointer group/add-site flex items-center justify-center ${
               isDarkText
                 ? 'text-slate-400 hover:text-slate-800 hover:bg-black/[0.05] active:scale-95'
@@ -598,74 +632,84 @@ export const BoardColumn: React.FC<BoardColumnProps> = React.memo(({
                 </button>
               )}
 
-              <div className={`my-1 border-t ${isLight ? 'border-black/5' : 'border-white/10'}`} />
+              {!isPageLocked && (
+                <div className={`my-1 border-t ${isLight ? 'border-black/5' : 'border-white/10'}`} />
+              )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  const siteToEdit = activeMenu.site;
-                  setActiveMenu(null);
-                  onEditSite(siteToEdit);
-                }}
-                className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
-                  isLight
-                    ? 'text-slate-700 hover:bg-black/5 hover:text-slate-900'
-                    : 'text-white/80 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>{t('editSite', settings.language)}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const siteIdToDelete = activeMenu.site.id;
-                  setActiveMenu(null);
-                  onDeleteSite(siteIdToDelete);
-                }}
-                className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
-                  isLight
-                    ? 'text-red-600 hover:bg-red-50'
-                    : 'text-red-400 hover:bg-red-500/10'
-                }`}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{t('deleteSite', settings.language)}</span>
-              </button>
+              {!isPageLocked && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const siteToEdit = activeMenu.site;
+                      setActiveMenu(null);
+                      handleEditSite(siteToEdit);
+                    }}
+                    className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
+                      isLight
+                        ? 'text-slate-700 hover:bg-black/5 hover:text-slate-900'
+                        : 'text-white/80 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>{t('editSite', settings.language)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const siteIdToDelete = activeMenu.site.id;
+                      setActiveMenu(null);
+                      handleDeleteSite(siteIdToDelete);
+                    }}
+                    className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
+                      isLight
+                        ? 'text-red-600 hover:bg-red-50'
+                        : 'text-red-400 hover:bg-red-500/10'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{t('deleteSite', settings.language)}</span>
+                  </button>
+                </>
+              )}
             </>
           ) : (
             <>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMenu(null);
-                  onEditCategory(category);
-                }}
-                className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
-                  isLight
-                    ? 'text-slate-700 hover:bg-black/5 hover:text-slate-900'
-                    : 'text-white/80 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>{t('editCategory', settings.language)}</span>
-              </button>
-              {!category.isDefault && onDeleteCategory && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveMenu(null);
-                    onDeleteCategory(category.id);
-                  }}
-                  className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
-                    isLight
-                      ? 'text-red-600 hover:bg-red-50'
-                      : 'text-red-400 hover:bg-red-500/10'
-                  }`}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>{t('deleteCategory', settings.language)}</span>
-                </button>
+              {!isPageLocked && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveMenu(null);
+                      handleEditCategory();
+                    }}
+                    className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
+                      isLight
+                        ? 'text-slate-700 hover:bg-black/5 hover:text-slate-900'
+                        : 'text-white/80 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>{t('editCategory', settings.language)}</span>
+                  </button>
+                  {!category.isDefault && onDeleteCategory && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveMenu(null);
+                        handleDeleteCategory();
+                      }}
+                      className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
+                        isLight
+                          ? 'text-red-600 hover:bg-red-50'
+                          : 'text-red-400 hover:bg-red-500/10'
+                      }`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{t('deleteCategory', settings.language)}</span>
+                    </button>
+                  )}
+                </>
               )}
             </>
           )}

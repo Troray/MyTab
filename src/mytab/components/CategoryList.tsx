@@ -62,6 +62,7 @@ interface CategoryListProps {
   onUpdateCategory?: (id: string, updates: Partial<Category>) => void;
   onDeleteCategory?: (id: string, deleteSites?: boolean) => void;
   onReorderSites?: (reorderedSites: SiteItem[]) => void;
+  isPageLocked?: boolean;
 }
 
 interface ContextMenuState {
@@ -246,6 +247,7 @@ const SortableSiteCard: React.FC<{
   isFirst?: boolean;
   onCardClick: (site: SiteItem) => void;
   onSiteContextMenu: (e: React.MouseEvent, site: SiteItem) => void;
+  isPageLocked: boolean;
 }> = React.memo(({
   site,
   category,
@@ -264,6 +266,7 @@ const SortableSiteCard: React.FC<{
   isFirst,
   onCardClick,
   onSiteContextMenu,
+  isPageLocked,
 }) => {
   const {
     attributes,
@@ -274,6 +277,7 @@ const SortableSiteCard: React.FC<{
     isDragging,
   } = useSortable({
     id: site.id,
+    disabled: isPageLocked,
     data: {
       type: 'site',
       site,
@@ -352,7 +356,7 @@ const SortableSiteCard: React.FC<{
       ref={setNodeRef}
       style={style}
       {...attributes}
-      {...listeners}
+      {...(!isPageLocked ? listeners : {})}
       data-tour={isFirst ? 'list-item' : undefined}
       onClick={() => onCardClick(site)}
       onContextMenu={(e) => onSiteContextMenu(e, site)}
@@ -509,10 +513,12 @@ const EmptyCategoryDroppable: React.FC<{
  */
 const CategorySectionWrapper: React.FC<{
   category: Category;
+  isPageLocked: boolean;
   children: React.ReactNode;
-}> = ({ category, children }) => {
+}> = ({ category, isPageLocked, children }) => {
   const { setNodeRef, isOver } = useDroppable({
     id: `category-${category.id}`,
+    disabled: isPageLocked,
     data: {
       type: 'category',
       categoryId: category.id,
@@ -545,11 +551,13 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
   onUpdateCategory,
   onDeleteCategory,
   onReorderSites,
+  isPageLocked = false,
 }) => {
   const [modalCategory, setModalCategory] = useState<Category | null | undefined>(undefined);
 
   const handleSaveCategory = useCallback(
     (catId: string | null, data: { name: string; showInAll: boolean; color?: string; pageId?: string }) => {
+      if (isPageLocked) return;
       if (catId) {
         onUpdateCategory?.(catId, data);
       } else {
@@ -557,8 +565,13 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
       }
       setModalCategory(undefined);
     },
-    [onUpdateCategory, onAddCategory]
+    [isPageLocked, onUpdateCategory, onAddCategory]
   );
+
+  const handleAddSiteToCategory = useCallback((categoryId: string) => {
+    if (isPageLocked) return;
+    onAddSiteToCategory(categoryId);
+  }, [isPageLocked, onAddSiteToCategory]);
 
   const isLight =
     propsIsLight !== undefined
@@ -643,6 +656,17 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
   const dragEndedAtRef = useRef<number>(0);
   const initialItemsRef = useRef<Record<string, SiteItem[]> | null>(null);
   const sourceContainerRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!isPageLocked) return;
+    setModalCategory(undefined);
+    setContextMenu(null);
+    isDraggingRef.current = false;
+    setActiveId(null);
+    setItems(initialSitesByCategory);
+    initialItemsRef.current = null;
+    sourceContainerRef.current = null;
+  }, [isPageLocked, initialSitesByCategory]);
 
   // Helper to find which container contains a given item or container ID
   const findContainer = useCallback((id: string, currentItems: Record<string, SiteItem[]>): string | null => {
@@ -758,12 +782,13 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
   const handleSiteContextMenu = useCallback((e: React.MouseEvent, site: SiteItem) => {
     e.preventDefault();
     e.stopPropagation();
+    if (isPageLocked) return;
     const menuWidth = 220;
     const menuHeight = 220;
     const x = Math.min(e.clientX, window.innerWidth - menuWidth - 8);
     const y = Math.min(e.clientY, window.innerHeight - menuHeight - 8);
     setContextMenu({ site, x, y });
-  }, []);
+  }, [isPageLocked]);
 
   // Card click handler (guarded against accidental clicks right after dragging)
   const handleCardClick = useCallback((site: SiteItem) => {
@@ -775,14 +800,16 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
 
   // Drag and Drop handlers
   const handleDragStart = useCallback((event: DragStartEvent) => {
+    if (isPageLocked) return;
     isDraggingRef.current = true;
     const activeSiteId = String(event.active.id);
     setActiveId(activeSiteId);
     initialItemsRef.current = items;
     sourceContainerRef.current = findContainer(activeSiteId, items);
-  }, [items, findContainer]);
+  }, [isPageLocked, items, findContainer]);
 
   const handleDragOver = useCallback((event: DragOverEvent) => {
+    if (isPageLocked) return;
     const { active, over } = event;
     if (!over) return;
 
@@ -843,18 +870,34 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
         return prev;
       });
     }
-  }, [items, findContainer]);
+  }, [isPageLocked, items, findContainer]);
 
   const handleDragCancel = useCallback(() => {
+    if (isPageLocked) {
+      isDraggingRef.current = false;
+      setActiveId(null);
+      setItems(initialSitesByCategory);
+      initialItemsRef.current = null;
+      sourceContainerRef.current = null;
+      return;
+    }
     isDraggingRef.current = false;
     setActiveId(null);
     dragEndedAtRef.current = Date.now();
     if (initialItemsRef.current) {
       setItems(initialItemsRef.current);
     }
-  }, []);
+  }, [isPageLocked, initialSitesByCategory]);
 
   const handleDragEnd = useCallback((event: DragEndEvent) => {
+    if (isPageLocked) {
+      isDraggingRef.current = false;
+      setActiveId(null);
+      setItems(initialItemsRef.current || initialSitesByCategory);
+      initialItemsRef.current = null;
+      sourceContainerRef.current = null;
+      return;
+    }
     const { active, over } = event;
     isDraggingRef.current = false;
     setActiveId(null);
@@ -899,11 +942,11 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
       }));
       onReorderSites([...sourceSites, ...destSites]);
     }
-  }, [items, findContainer, onReorderSites]);
+  }, [isPageLocked, initialSitesByCategory, items, findContainer, onReorderSites]);
 
   return (
     <DndContext
-      sensors={sensors}
+      sensors={isPageLocked ? [] : sensors}
       collisionDetection={collisionDetectionStrategy}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
@@ -915,7 +958,7 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
           const catSites = items[category.id] || [];
 
           return (
-            <CategorySectionWrapper key={category.id} category={category}>
+            <CategorySectionWrapper key={category.id} category={category} isPageLocked={isPageLocked}>
               {/* Category Header */}
               <div className="flex items-center justify-between group/cat-header">
                 <div className="flex items-center gap-2">
@@ -937,11 +980,13 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
                   </span>
 
                   {/* Edit Category (color & name) Button */}
-                  {category.id !== 'all' && category.id !== 'uncategorized' && onUpdateCategory && (
+                  {!isPageLocked && category.id !== 'all' && category.id !== 'uncategorized' && onUpdateCategory && (
                     <button
                       type="button"
                       onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => setModalCategory(category)}
+                      onClick={() => {
+                        if (!isPageLocked) setModalCategory(category);
+                      }}
                       className={`opacity-0 group-hover/cat-header:opacity-100 p-1.5 rounded-lg transition-all duration-150 cursor-pointer active:scale-95 flex items-center gap-1 text-xs font-medium ${
                         isLight
                           ? 'text-slate-600 hover:text-black hover:bg-black/5'
@@ -956,30 +1001,34 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
                 </div>
 
                 {/* Quick Add site to this category button */}
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => onAddSiteToCategory(category.id)}
-                  className={`opacity-0 group-hover/cat-header:opacity-100 p-1.5 rounded-lg transition-all duration-150 cursor-pointer active:scale-95 flex items-center gap-1 text-xs font-medium ${
-                    isLight
-                      ? 'text-slate-600 hover:text-black hover:bg-black/5'
-                      : 'text-white/70 hover:text-white hover:bg-white/10'
-                  }`}
-                  aria-label={t('addSiteToCategory', settings.language)}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{t('addSite', settings.language)}</span>
-                </button>
+                {!isPageLocked && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => handleAddSiteToCategory(category.id)}
+                    className={`opacity-0 group-hover/cat-header:opacity-100 p-1.5 rounded-lg transition-all duration-150 cursor-pointer active:scale-95 flex items-center gap-1 text-xs font-medium ${
+                      isLight
+                        ? 'text-slate-600 hover:text-black hover:bg-black/5'
+                        : 'text-white/70 hover:text-white hover:bg-white/10'
+                    }`}
+                    aria-label={t('addSiteToCategory', settings.language)}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{t('addSite', settings.language)}</span>
+                  </button>
+                )}
               </div>
 
               {/* Sites Grid / Droppable Area */}
               {catSites.length === 0 ? (
-                <EmptyCategoryDroppable
-                  categoryId={category.id}
-                  settings={settings}
-                  isLight={isLight}
-                  onAddSiteToCategory={onAddSiteToCategory}
-                />
+                !isPageLocked && (
+                  <EmptyCategoryDroppable
+                    categoryId={category.id}
+                    settings={settings}
+                    isLight={isLight}
+                    onAddSiteToCategory={handleAddSiteToCategory}
+                  />
+                )
               ) : (
                 <SortableContext
                   id={category.id}
@@ -1013,6 +1062,7 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
                         descColor={descColor}
                         onCardClick={handleCardClick}
                         onSiteContextMenu={handleSiteContextMenu}
+                        isPageLocked={isPageLocked}
                       />
                     ))}
                   </div>
@@ -1030,12 +1080,14 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
         )}
 
         {/* Add Category Button at bottom of List View */}
-        {onAddCategory && (
+        {!isPageLocked && onAddCategory && (
           <div className="pt-2 pb-6 flex justify-center">
             <button
               type="button"
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => setModalCategory(null)}
+              onClick={() => {
+                if (!isPageLocked) setModalCategory(null);
+              }}
               className={`px-4 py-2.5 rounded-2xl border border-dashed flex items-center gap-2 text-xs font-medium cursor-pointer transition-all duration-200 active:scale-95 ${
                 isLight
                   ? 'border-black/15 text-slate-500 hover:text-slate-800 hover:border-black/30 hover:bg-white/50'
@@ -1049,20 +1101,20 @@ export const CategoryList: React.FC<CategoryListProps> = React.memo(({
         )}
 
         {/* Category Modal for editing color/name or creating new category */}
-        {modalCategory !== undefined && (
+        {!isPageLocked && modalCategory !== undefined && (
           <CategoryModal
             isOpen={true}
             category={modalCategory}
             settings={settings}
             onClose={() => setModalCategory(undefined)}
             onSave={handleSaveCategory}
-            onDelete={onDeleteCategory}
+            onDelete={isPageLocked ? undefined : onDeleteCategory}
             siteCount={modalCategory ? (items[modalCategory.id]?.length || 0) : 0}
           />
         )}
 
         {/* Custom Context Menu */}
-        {contextMenu && typeof document !== 'undefined' && createPortal(
+        {!isPageLocked && contextMenu && typeof document !== 'undefined' && createPortal(
           <div
             ref={contextMenuRef}
             onClick={(e) => e.stopPropagation()}

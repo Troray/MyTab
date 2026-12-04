@@ -1,6 +1,6 @@
 import { t, Locale } from '../locales';
-import { AppState, GitSyncConfig, GitPlatformConfig, SyncPayload } from '../types';
-import { getProfileSyncSettings, loadProfileContainer, saveGitConfig, saveProfileContainer, saveSettings } from './storage';
+import { AppState, GitSyncConfig, GitPlatformConfig, SyncPayload, ThemeSettings } from '../types';
+import { getItem, getProfileSyncSettings, loadProfileContainer, saveGitConfig, saveProfileContainer, saveSettings, STORAGE_KEYS } from './storage';
 import { applyRemotePayload, buildSyncPayload } from './syncController';
 import { DEFAULT_SETTINGS } from '../utils/constants';
 
@@ -838,11 +838,11 @@ export async function executeGitSync(state: AppState): Promise<GitSyncResult> {
 
   try {
     const { payload: remotePayload, sha: remoteSha } = await client.getData();
-    const container = await loadProfileContainer();
     const syncPolicy = state.syncSettings || (await getProfileSyncSettings());
 
     // 1. If file does not exist yet -> upload local
     if (!remotePayload) {
+      const container = await loadProfileContainer();
       const payload = buildSyncPayload(container, state.settings, syncPolicy);
       await client.putData(payload);
 
@@ -851,16 +851,21 @@ export async function executeGitSync(state: AppState): Promise<GitSyncResult> {
     }
 
     // 2. Merge payload based on conflict strategy
+    const freshContainer = await loadProfileContainer();
+    const freshSettings = await getItem<ThemeSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
     const { updatedContainer, updatedSettings } = applyRemotePayload(
-      container,
-      state.settings,
+      freshContainer,
+      freshSettings,
       remotePayload,
       syncPolicy,
-      'merge'
+      'merge',
+      state.isPageLocked ? [state.profileId] : []
     );
 
     await saveProfileContainer(updatedContainer);
-    await saveSettings(updatedSettings);
+    if (updatedSettings !== freshSettings) {
+      await saveSettings(updatedSettings);
+    }
 
     // Upload merged result
     const newPayload = buildSyncPayload(updatedContainer, updatedSettings, syncPolicy);
@@ -907,6 +912,9 @@ export async function uploadToGit(state: AppState): Promise<GitSyncResult> {
  */
 export async function restoreFromGit(state: AppState, customSha?: string): Promise<GitSyncResult> {
   const { git } = state;
+  if (state.isPageLocked) {
+    return { success: false, message: 'Cannot restore while this page is locked' };
+  }
   if (!git.enabled || !git.token) {
     return { success: false, message: t('gitNotConfigured', state.settings?.language) };
   }
@@ -918,14 +926,16 @@ export async function restoreFromGit(state: AppState, customSha?: string): Promi
       return { success: false, message: t('gitNoRemote', state.settings?.language) };
     }
 
-    const container = await loadProfileContainer();
     const syncPolicy = state.syncSettings || (await getProfileSyncSettings());
+    const freshContainer = await loadProfileContainer();
+    const freshSettings = await getItem<ThemeSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
     const { updatedContainer, updatedSettings } = applyRemotePayload(
-      container,
-      state.settings,
+      freshContainer,
+      freshSettings,
       remotePayload,
       syncPolicy,
-      'remote'
+      'remote',
+      state.isPageLocked ? [state.profileId] : []
     );
 
     await saveProfileContainer(updatedContainer);

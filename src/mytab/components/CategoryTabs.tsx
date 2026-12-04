@@ -41,6 +41,7 @@ interface CategoryTabItemProps {
   categoryFontSize?: number;
   onSelect: (id: string) => void;
   onContextMenu: (e: React.MouseEvent, cat: Category) => void;
+  isPageLocked: boolean;
 }
 
 const CategoryTabItem: React.FC<CategoryTabItemProps> = React.memo(({
@@ -53,6 +54,7 @@ const CategoryTabItem: React.FC<CategoryTabItemProps> = React.memo(({
   categoryFontSize,
   onSelect,
   onContextMenu,
+  isPageLocked,
 }) => {
   const [isHovered, setIsHovered] = useState(false);
   const color = cat.color?.trim();
@@ -210,6 +212,7 @@ interface CategoryTabsProps {
   onDeleteCategory: (id: string, deleteSites?: boolean) => void;
   onMoveCategoryToPage?: (categoryId: string, targetPageId: string) => void;
   onOpenBookmarkImport?: () => void;
+  isPageLocked?: boolean;
 }
 
 export const CategoryTabs: React.FC<CategoryTabsProps> = React.memo(({
@@ -226,6 +229,7 @@ export const CategoryTabs: React.FC<CategoryTabsProps> = React.memo(({
   onDeleteCategory,
   onMoveCategoryToPage,
   onOpenBookmarkImport,
+  isPageLocked = false,
 }) => {
   // modalCategory: undefined -> closed; null -> add mode; Category -> edit mode
   const [modalCategory, setModalCategory] = useState<Category | null | undefined>(undefined);
@@ -315,6 +319,11 @@ export const CategoryTabs: React.FC<CategoryTabsProps> = React.memo(({
   }, [activeMenu]);
 
   const handleContextMenu = useCallback((e: React.MouseEvent, cat: Category) => {
+    if (isPageLocked) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (cat.isDefault || cat.id === 'all') return;
     e.preventDefault();
     e.stopPropagation();
@@ -323,9 +332,17 @@ export const CategoryTabs: React.FC<CategoryTabsProps> = React.memo(({
     const x = Math.min(e.clientX, window.innerWidth - menuWidth - 8);
     const y = Math.min(e.clientY, window.innerHeight - menuHeight - 8);
     setActiveMenu({ category: cat, x, y });
-  }, []);
+  }, [isPageLocked]);
+
+  useEffect(() => {
+    if (!isPageLocked) return;
+    setModalCategory(undefined);
+    setActiveMenu(null);
+    setConfirmDeleteCat(null);
+  }, [isPageLocked]);
 
   const handleSaveCategory = (catId: string | null, data: { name: string; showInAll: boolean; color?: string; pageId?: string }) => {
+    if (isPageLocked) return;
     if (catId) {
       onUpdateCategory(catId, data);
     } else {
@@ -397,6 +414,7 @@ export const CategoryTabs: React.FC<CategoryTabsProps> = React.memo(({
               categoryFontSize={settings.gridCategoryFontSize}
               onSelect={onSelectCategory}
               onContextMenu={handleContextMenu}
+              isPageLocked={isPageLocked}
             />
           );
         })}
@@ -534,19 +552,19 @@ export const CategoryTabs: React.FC<CategoryTabsProps> = React.memo(({
 
       {/* Unified Add/Edit Category Modal */}
       <CategoryModal
-        isOpen={modalCategory !== undefined}
+        isOpen={!isPageLocked && modalCategory !== undefined}
         category={modalCategory ?? null}
         settings={settings}
         gridPages={gridPages}
         activeGridPageId={activeGridPageId}
         onClose={() => setModalCategory(undefined)}
         onSave={handleSaveCategory}
-        onDelete={onDeleteCategory}
+        onDelete={isPageLocked ? undefined : onDeleteCategory}
         siteCount={modalCategory ? (siteCounts[modalCategory.id] || 0) : 0}
       />
 
       {/* Right-click Context Menu Portaled to document.body */}
-      {activeMenu &&
+      {!isPageLocked && activeMenu &&
         createPortal(
           <div
             ref={menuRef}
@@ -568,6 +586,7 @@ export const CategoryTabs: React.FC<CategoryTabsProps> = React.memo(({
             <button
               type="button"
               onClick={() => {
+                if (isPageLocked) return;
                 const targetCat = activeMenu.category;
                 setActiveMenu(null);
                 setModalCategory(targetCat);
@@ -583,7 +602,7 @@ export const CategoryTabs: React.FC<CategoryTabsProps> = React.memo(({
             </button>
 
             {/* Move to another desktop options */}
-            {gridPages && gridPages.length > 1 && onMoveCategoryToPage && (() => {
+            {!isPageLocked && gridPages && gridPages.length > 1 && onMoveCategoryToPage && (() => {
               const currentCatPageId =
                 (activeMenu.category.pageId && gridPages.some((p) => p.id === activeMenu.category.pageId)
                   ? activeMenu.category.pageId
@@ -606,6 +625,7 @@ export const CategoryTabs: React.FC<CategoryTabsProps> = React.memo(({
                         key={page.id}
                         type="button"
                         onClick={() => {
+                          if (isPageLocked) return;
                           const catId = activeMenu.category.id;
                           setActiveMenu(null);
                           onMoveCategoryToPage(catId, page.id);
@@ -629,14 +649,16 @@ export const CategoryTabs: React.FC<CategoryTabsProps> = React.memo(({
               );
             })()}
 
-            <button
-              type="button"
-              onClick={() => {
-                const targetCat = activeMenu.category;
-                setActiveMenu(null);
-                setConfirmDeleteCat(targetCat);
-                setDeleteCategorySites(false);
-              }}
+            {!isPageLocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isPageLocked) return;
+                  const targetCat = activeMenu.category;
+                  setActiveMenu(null);
+                  setConfirmDeleteCat(targetCat);
+                  setDeleteCategorySites(false);
+                }}
               className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
                 isLight
                   ? 'text-red-600 hover:bg-red-50'
@@ -645,13 +667,14 @@ export const CategoryTabs: React.FC<CategoryTabsProps> = React.memo(({
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{t('deleteCategory', settings.language)}</span>
-            </button>
+              </button>
+            )}
           </div>,
           document.body
         )}
 
       {/* Delete Confirmation Modal for Direct Context Menu Deletion */}
-      {confirmDeleteCat && (() => {
+      {!isPageLocked && confirmDeleteCat && (() => {
         const catSiteCount = siteCounts[confirmDeleteCat.id] || 0;
         return (
           <ConfirmModal
@@ -667,6 +690,7 @@ export const CategoryTabs: React.FC<CategoryTabsProps> = React.memo(({
             language={settings.language}
             isLight={isLight}
             onConfirm={() => {
+              if (isPageLocked) return;
               if (confirmDeleteCat) {
                 onDeleteCategory(confirmDeleteCat.id, deleteCategorySites);
                 setConfirmDeleteCat(null);

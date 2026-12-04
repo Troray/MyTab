@@ -43,6 +43,8 @@ const {
   moveCategoryToGridPage,
   moveSiteToGridPage,
   getProfileData,
+  savePageLocked,
+  STORAGE_KEYS,
   saveActiveCategory,
   savePageCategoryMap,
   saveCategories,
@@ -284,6 +286,281 @@ test('Grid Pages: activeGridPageId is persisted and restored via loadAppState', 
   assert.equal(state.activeGridPageId, 'page-1');
 });
 
+test('Grid Pages: isPageLocked defaults to false for default and legacy profiles', async () => {
+  mockStorage.clear();
+
+  let state = await loadAppState('normal');
+  assert.equal(state.isPageLocked, false);
+  assert.equal((await getProfileData('private')).isPageLocked, false);
+
+  mockStorage.set(STORAGE_KEYS.PROFILE_DATA, JSON.stringify({
+    version: 2,
+    profiles: {
+      normal: { sites: [], categories: [], activeCategoryId: 'all' },
+      private: { sites: [], categories: [], activeCategoryId: 'all' },
+    },
+  }));
+
+  state = await loadAppState('normal');
+  assert.equal(state.isPageLocked, false);
+  assert.equal((await getProfileData('normal')).isPageLocked, false);
+});
+
+test('Grid Pages: isPageLocked persists and reloads through loadAppState', async () => {
+  mockStorage.clear();
+
+  await savePageLocked(true, 'normal');
+  assert.equal((await getProfileData('normal')).isPageLocked, true);
+  assert.equal((await loadAppState('normal')).isPageLocked, true);
+
+  await savePageLocked(false, 'normal');
+  assert.equal((await loadAppState('normal')).isPageLocked, false);
+});
+
+test('Grid Pages Backup: exportAllData and importData preserve isPageLocked', async () => {
+  mockStorage.clear();
+
+  await savePageLocked(true, 'normal');
+  const backup = await exportAllData(['normal']);
+  assert.equal(JSON.parse(backup).profiles.normal.isPageLocked, true);
+
+  mockStorage.clear();
+  const result = await importData(backup);
+  assert.equal(result.success, true);
+  assert.equal((await loadAppState('normal')).isPageLocked, true);
+});
+
+test('Grid Pages Sync: isPageLocked is preserved across payload and conflict strategies', () => {
+  const localContainer = {
+    version: 2,
+    profiles: {
+      normal: { sites: [], categories: [], activeCategoryId: 'all', isPageLocked: true },
+      private: { sites: [], categories: [], activeCategoryId: 'all', isPageLocked: false },
+    },
+  };
+  const payload = buildSyncPayload(localContainer, {}, { normal: true, private: true });
+
+  assert.equal(payload.profiles.normal.isPageLocked, true);
+  assert.equal(payload.profiles.private.isPageLocked, false);
+
+  const remotePayload = {
+    version: 2,
+    timestamp: Date.now(),
+    profiles: {
+      normal: { sites: [], categories: [], activeCategoryId: 'all', isPageLocked: false },
+    },
+    settings: {},
+  };
+  const policy = { normal: true, private: false };
+
+  const remote = applyRemotePayload(localContainer, {}, remotePayload, policy, 'remote');
+  assert.equal(remote.updatedContainer.profiles.normal.isPageLocked, true);
+
+  const local = applyRemotePayload(localContainer, {}, remotePayload, policy, 'local');
+  assert.equal(local.updatedContainer.profiles.normal.isPageLocked, true);
+
+  const merge = applyRemotePayload(localContainer, {}, remotePayload, policy, 'merge');
+  assert.equal(merge.updatedContainer.profiles.normal.isPageLocked, true);
+
+  const legacyRemote = { ...remotePayload, profiles: { normal: { ...remotePayload.profiles.normal } } };
+  delete legacyRemote.profiles.normal.isPageLocked;
+  const legacy = applyRemotePayload(localContainer, {}, legacyRemote, policy, 'remote');
+  assert.equal(legacy.updatedContainer.profiles.normal.isPageLocked, true);
+});
+
+test('Grid Pages Backup: V1 and V2 imports refuse locked targets without changing stored data', async () => {
+  mockStorage.clear();
+  const lockedProfile = {
+    sites: [{ id: 'local-site', title: 'Keep', url: 'https://local.example', categoryId: 'local-cat', sortOrder: 0, createdAt: 1, updatedAt: 1 }],
+    categories: [{ id: 'local-cat', name: 'Local', sortOrder: 0, pageId: 'page-1' }],
+    activeCategoryId: 'local-cat',
+    gridPages: [{ id: 'page-1', name: 'Local page', sortOrder: 0 }],
+    activeGridPageId: 'page-1',
+    isPageLocked: true,
+    freeLayouts: { 'page-1': { keep: { id: 'keep', type: 'clock', x: 1, y: 2, w: 3, h: 4 } } },
+  };
+  mockStorage.set(STORAGE_KEYS.PROFILE_DATA, JSON.stringify({
+    version: 2,
+    profiles: { normal: lockedProfile, private: { sites: [], categories: [], activeCategoryId: 'all', isPageLocked: false } },
+  }));
+  const settingsBefore = { updatedAt: 123, backgroundType: 'color', backgroundValue: '#111111' };
+  mockStorage.set('mytab_settings', JSON.stringify(settingsBefore));
+  const profileBefore = JSON.parse(mockStorage.get(STORAGE_KEYS.PROFILE_DATA)).profiles.normal;
+
+  const v1Result = await importData(JSON.stringify({
+    version: 1,
+    sites: [{ id: 'remote-v1', title: 'Remote V1', url: 'https://remote-v1.example' }],
+    categories: [{ id: 'remote', name: 'Remote', sortOrder: 0 }],
+    settings: { backgroundValue: '#222222' },
+  }));
+  assert.equal(v1Result.success, false);
+  assert.match(v1Result.error, /locked/i);
+  assert.deepEqual(JSON.parse(mockStorage.get(STORAGE_KEYS.PROFILE_DATA)).profiles.normal, profileBefore);
+  assert.deepEqual(JSON.parse(mockStorage.get('mytab_settings')), settingsBefore);
+
+  const v2Result = await importData(JSON.stringify({
+    version: 2,
+    profiles: {
+      normal: {
+        sites: [{ id: 'remote-v2', title: 'Remote V2', url: 'https://remote-v2.example' }],
+        categories: [{ id: 'remote', name: 'Remote', sortOrder: 0 }],
+        activeCategoryId: 'remote',
+      },
+    },
+    settings: { backgroundValue: '#333333' },
+  }));
+  assert.equal(v2Result.success, false);
+  assert.match(v2Result.error, /locked/i);
+  assert.deepEqual(JSON.parse(mockStorage.get(STORAGE_KEYS.PROFILE_DATA)).profiles.normal, profileBefore);
+  assert.deepEqual(JSON.parse(mockStorage.get('mytab_settings')), settingsBefore);
+});
+
+test('Grid Pages Backup: legacy V1 import remains supported for unlocked profile', async () => {
+  mockStorage.clear();
+  const result = await importData(JSON.stringify({
+    version: 1,
+    sites: [{ id: 'legacy-site', title: 'Legacy', url: 'https://legacy.example' }],
+    categories: [{ id: 'legacy-cat', name: 'Legacy', sortOrder: 0 }],
+  }));
+  assert.equal(result.success, true);
+  assert.equal((await getProfileData('normal')).sites[0].id, 'legacy-site');
+});
+
+test('Grid Pages Sync: restore services refuse a locked current AppState before network access', async () => {
+  const { restoreFromWebdav } = await import('../src/services/webdav.ts');
+  const { restoreFromGit } = await import('../src/services/git.ts');
+  const originalFetch = globalThis.fetch;
+  let fetchCalled = false;
+  globalThis.fetch = async () => {
+    fetchCalled = true;
+    throw new Error('network should not be called');
+  };
+
+  const state = {
+    isPageLocked: true,
+    settings: { language: 'en' },
+    webdav: { enabled: true, url: 'https://dav.example', syncPath: 'backup.json' },
+    git: { enabled: true, token: 'token', provider: 'github', mode: 'gist', gistId: 'gist-id' },
+  };
+
+  try {
+    const webdavResult = await restoreFromWebdav(state);
+    assert.equal(webdavResult.success, false);
+    assert.match(webdavResult.message, /locked/i);
+
+    const gitResult = await restoreFromGit(state);
+    assert.equal(gitResult.success, false);
+    assert.match(gitResult.message, /locked/i);
+    assert.equal(fetchCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Grid Pages Sync: WebDAV and Git re-check a lock enabled during remote fetch', async () => {
+  const { executeWebdavSync } = await import('../src/services/webdav.ts');
+  const { executeGitSync } = await import('../src/services/git.ts');
+  const originalFetch = globalThis.fetch;
+  const originalProfile = {
+    sites: [{ id: 'local-site', title: 'Local', url: 'https://local.example', categoryId: 'local-cat', pageId: 'page-local', updatedAt: 10 }],
+    categories: [{ id: 'local-cat', name: 'Local category', sortOrder: 0, pageId: 'page-local' }],
+    activeCategoryId: 'local-cat',
+    gridPages: [{ id: 'page-local', name: 'Local page', sortOrder: 0 }],
+    activeGridPageId: 'page-local',
+    pageCategoryMap: { 'page-local': 'local-cat' },
+    freeLayouts: { 'page-local': { local: { id: 'local', type: 'clock', x: 1, y: 2, w: 3, h: 4 } } },
+    settings: { backgroundValue: 'local-profile-background', updatedAt: 10 },
+    isPageLocked: false,
+  };
+  const remotePayload = {
+    version: 2,
+    timestamp: 100,
+    profiles: {
+      normal: {
+        sites: [{ id: 'remote-site', title: 'Remote', url: 'https://remote.example', categoryId: 'remote-cat', pageId: 'remote-page', updatedAt: 100 }],
+        categories: [{ id: 'remote-cat', name: 'Remote category', sortOrder: 0, pageId: 'remote-page' }],
+        activeCategoryId: 'remote-cat',
+        gridPages: [{ id: 'remote-page', name: 'Remote page', sortOrder: 0 }],
+        activeGridPageId: 'remote-page',
+        freeLayouts: { 'remote-page': { remote: { id: 'remote', type: 'clock', x: 9, y: 8, w: 7, h: 6 } } },
+        settings: { backgroundValue: 'remote-profile-background', updatedAt: 100 },
+        isPageLocked: false,
+      },
+    },
+    settings: { backgroundType: 'color', backgroundValue: 'remote-theme', updatedAt: 100 },
+  };
+  const lockedProfile = { ...originalProfile, isPageLocked: true };
+  const initialContainer = {
+    version: 2,
+    profiles: {
+      normal: originalProfile,
+      private: { sites: [], categories: [], activeCategoryId: 'all', isPageLocked: false },
+    },
+  };
+  const initialSettings = { backgroundType: 'color', backgroundValue: 'local-theme', updatedAt: 10 };
+  const setStoredState = () => {
+    mockStorage.set(STORAGE_KEYS.PROFILE_DATA, JSON.stringify(initialContainer));
+    mockStorage.set('mytab_settings', JSON.stringify(initialSettings));
+  };
+  const assertLocalDataKept = () => {
+    const stored = JSON.parse(mockStorage.get(STORAGE_KEYS.PROFILE_DATA));
+    assert.deepEqual(stored.profiles.normal, lockedProfile);
+    assert.deepEqual(JSON.parse(mockStorage.get('mytab_settings')), initialSettings);
+  };
+  const lockOnRemoteFetch = () => {
+    const stored = JSON.parse(mockStorage.get(STORAGE_KEYS.PROFILE_DATA));
+    stored.profiles.normal = lockedProfile;
+    mockStorage.set(STORAGE_KEYS.PROFILE_DATA, JSON.stringify(stored));
+  };
+
+  const state = {
+    profileId: 'normal',
+    isPageLocked: false,
+    settings: { ...initialSettings, language: 'en' },
+    syncSettings: { normal: true, private: false },
+    webdav: { enabled: true, url: 'https://dav.example', syncPath: 'backup.json', conflictStrategy: 'remote' },
+    git: { enabled: true, token: 'token', provider: 'github', mode: 'gist', gistId: 'gist-id' },
+  };
+
+  try {
+    setStoredState();
+    globalThis.fetch = async (_url, options) => {
+      if (options.method === 'GET') {
+        lockOnRemoteFetch();
+        return { ok: true, status: 200, json: async () => remotePayload };
+      }
+      throw new Error('remote strategy should not upload');
+    };
+    const webdavResult = await executeWebdavSync(state);
+    assert.equal(webdavResult.success, true);
+    assertLocalDataKept();
+
+    setStoredState();
+    globalThis.fetch = async (_url, options) => {
+      if (options.method === 'GET') {
+        lockOnRemoteFetch();
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            files: { 'mytab-backup.json': { content: JSON.stringify(remotePayload) } },
+            history: [{ version: 'remote-sha' }],
+          }),
+        };
+      }
+      if (options.method === 'PATCH') {
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      throw new Error(`Unexpected Git request: ${options.method}`);
+    };
+    const gitResult = await executeGitSync(state);
+    assert.equal(gitResult.success, true);
+    assertLocalDataKept();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('Grid Pages: pageCategoryMap is persisted per desktop and restored via loadAppState', async () => {
   mockStorage.clear();
   const pages = [
@@ -313,6 +590,54 @@ test('Grid Pages: pageCategoryMap is persisted per desktop and restored via load
   state = await loadAppState('normal');
   assert.equal(state.pageCategoryMap?.['page-1'], 'cat-work');
   assert.equal(state.pageCategoryMap?.['page-2'], undefined);
+});
+
+test('Grid Pages Sync: locked profiles retain sites, layout, profile settings, and normal theme settings', () => {
+  const localProfile = {
+    sites: [{ id: 'local-site', title: 'Local', url: 'https://local.example', categoryId: 'local-cat', pageId: 'page-local', updatedAt: 10 }],
+    categories: [{ id: 'local-cat', name: 'Local category', sortOrder: 0, pageId: 'page-local' }],
+    activeCategoryId: 'local-cat',
+    gridPages: [{ id: 'page-local', name: 'Local page', sortOrder: 0 }],
+    activeGridPageId: 'page-local',
+    pageCategoryMap: { 'page-local': 'local-cat' },
+    freeLayouts: { 'page-local': { widget: { id: 'widget', type: 'clock', x: 1, y: 2, w: 3, h: 4 } } },
+    settings: { backgroundValue: 'local-profile-background', updatedAt: 10 },
+    wallpaper: { backgroundValue: 'local-wallpaper' },
+    isPageLocked: true,
+  };
+  const localContainer = {
+    version: 2,
+    profiles: {
+      normal: localProfile,
+      private: { sites: [], categories: [], activeCategoryId: 'all', isPageLocked: false },
+    },
+  };
+  const localSettings = { backgroundType: 'color', backgroundValue: 'local-theme', updatedAt: 10 };
+  const remotePayload = {
+    version: 2,
+    timestamp: 100,
+    profiles: {
+      normal: {
+        sites: [{ id: 'remote-site', title: 'Remote', url: 'https://remote.example', categoryId: 'remote-cat', pageId: 'remote-page', updatedAt: 100 }],
+        categories: [{ id: 'remote-cat', name: 'Remote category', sortOrder: 0, pageId: 'remote-page' }],
+        activeCategoryId: 'remote-cat',
+        gridPages: [{ id: 'remote-page', name: 'Remote page', sortOrder: 0 }],
+        activeGridPageId: 'remote-page',
+        pageCategoryMap: { 'remote-page': 'remote-cat' },
+        freeLayouts: { 'remote-page': { other: { id: 'other', type: 'clock', x: 9, y: 8, w: 7, h: 6 } } },
+        settings: { backgroundValue: 'remote-profile-background', updatedAt: 100 },
+        wallpaper: { backgroundValue: 'remote-wallpaper' },
+        isPageLocked: false,
+      },
+    },
+    settings: { ...localSettings, backgroundValue: 'remote-theme', updatedAt: 100 },
+  };
+
+  for (const strategy of ['remote', 'local', 'merge']) {
+    const result = applyRemotePayload(localContainer, localSettings, remotePayload, { normal: true, private: false }, strategy);
+    assert.deepEqual(result.updatedContainer.profiles.normal, localProfile, `normal profile must remain identical for ${strategy}`);
+    assert.deepEqual(result.updatedSettings, localSettings, `normal theme settings must remain identical for ${strategy}`);
+  }
 });
 
 test('Grid Pages Sync: buildSyncPayload packages multi-desktop gridPages, activeGridPageId, and pageCategoryMap', () => {
