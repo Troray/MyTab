@@ -301,6 +301,7 @@ export interface ProfileData {
   activeCategoryId: string;
   gridPages?: GridPage[];
   activeGridPageId?: string;
+  isPageLocked?: boolean;
   pageCategoryMap?: Record<string, string>;
   freeLayouts?: Record<string, FreeCanvasLayoutMap>; // keyed by gridPageId e.g. 'page-1'
   settings?: Partial<ThemeSettings>;
@@ -334,6 +335,7 @@ export interface AppState {
   sites: SiteItem[];
   gridPages?: GridPage[];
   activeGridPageId?: string;
+  isPageLocked?: boolean;
   pageCategoryMap?: Record<string, string>;
   freeLayouts?: Record<string, FreeCanvasLayoutMap>;
   settings: ThemeSettings;

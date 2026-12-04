@@ -27,6 +27,7 @@ interface FreeCanvasProps {
   gridPages?: GridPage[];
   activeGridPageId?: string;
   isEditing: boolean;
+  isPageLocked?: boolean;
   freeLayouts?: Record<string, FreeCanvasLayoutMap>;
   onUpdateLayouts: (pageId: string, map: FreeCanvasLayoutMap) => void;
   onUpdateSettings: (settings: Partial<ThemeSettings>) => void;
@@ -226,6 +227,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
   gridPages,
   activeGridPageId,
   isEditing,
+  isPageLocked = false,
   freeLayouts = {},
   onUpdateLayouts,
   onUpdateSettings,
@@ -254,9 +256,10 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
     propsIsLight !== undefined
       ? propsIsLight
       : isLightMode(settings.mode);
+  const isLayoutEditing = isEditing && !isPageLocked;
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const gridRef = useRef<GridStack | null>(null);
+  const gridRef = useRef<{ pageId: string; grid: GridStack; isPageLocked: boolean } | null>(null);
   const [gridInfo, setGridInfo] = useState<{ pageId: string; grid: GridStack } | null>(null);
   const [isBarHovered, setIsBarHovered] = useState(false);
   const [isBarPinned, setIsBarPinned] = useState(false);
@@ -289,6 +292,8 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
   }, []);
 
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isPageLockedRef = useRef(isPageLocked);
+  isPageLockedRef.current = isPageLocked;
 
   // Category Modal state: undefined = closed, null = add category, Category = edit category
   const [modalCategory, setModalCategory] = useState<Category | null | undefined>(undefined);
@@ -300,6 +305,14 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
   // Card Size Preset Dropdown state in Floating Toolbar
   const [sizeMenuOpen, setSizeMenuOpen] = useState(false);
   const sizeMenuContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isPageLocked) return;
+    setModalCategory(undefined);
+    setContextMenuCat(null);
+    setConfirmDeleteCat(null);
+    setSizeMenuOpen(false);
+  }, [isPageLocked]);
 
   useEffect(() => {
     if (!sizeMenuOpen) return;
@@ -337,7 +350,10 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
 
   const defaultPageId = gridPages?.[0]?.id || 'page-1';
   const currentPageId = activeGridPageId || defaultPageId;
-  const grid = gridInfo?.pageId === currentPageId ? gridInfo.grid : null;
+  const grid =
+    gridInfo?.pageId === currentPageId && gridInfo.grid.opts && gridInfo.grid.engine
+      ? gridInfo.grid
+      : null;
 
   // Track desktop slide direction for silky-smooth animation between desktops
   const prevPageIdRef = useRef<string>(currentPageId);
@@ -700,12 +716,16 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
 
   const flushSave = useCallback(
     (pageId: string) => {
+      const mountedGrid = gridRef.current;
+      if (!mountedGrid || mountedGrid.pageId !== pageId) return;
       if (saveTimeoutRef.current) {
         clearTimeout(saveTimeoutRef.current);
         saveTimeoutRef.current = null;
       }
-      const gs = gridRef.current;
-      if (!gs || !gs.engine) return;
+      // A page change can update the lock prop before the old grid is cleaned up.
+      if (isPageLockedRef.current || mountedGrid.isPageLocked) return;
+      const gs = mountedGrid.grid;
+      if (!gs.engine) return;
       const nodes = getSafeGridNodes(gs);
       if (nodes.length === 0) return;
 
@@ -788,46 +808,55 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
       },
     };
 
+    const existingGrid = (el as any).gridstack as GridStack | undefined;
+    if (existingGrid && (!existingGrid.opts || !existingGrid.engine)) {
+      delete (el as any).gridstack;
+    }
+
     const gs = GridStack.init(options, el);
-    if (!gs) return;
+    if (!gs || !gs.opts || !gs.engine) return;
 
     // CRITICAL: Apply collision mode immediately on init before any child GridItemPortal calls addWidget
     applyEngineCollisionMode(gs.engine, allowOverlapRef.current);
 
-    gridRef.current = gs;
+    gridRef.current = { pageId: currentPageId, grid: gs, isPageLocked: isPageLockedRef.current };
     setGridInfo({ pageId: currentPageId, grid: gs });
 
     return () => {
-      // Synchronously flush layout of currentPageId BEFORE destroying grid engine!
-      flushSaveRef.current(currentPageId);
+      // Synchronously flush only the mounted instance before destroying its engine.
+      const isCurrentGrid = gridRef.current?.grid === gs;
+      if (isCurrentGrid) {
+        flushSaveRef.current(currentPageId);
+      }
       try {
-        gs.destroy(false);
+        if (gs.opts) gs.destroy(false);
       } catch {
         // already cleaned up
       }
-      gridRef.current = null;
-      setGridInfo(null);
+      if (gridRef.current?.grid === gs) {
+        gridRef.current = null;
+      }
+      setGridInfo((current) => (current?.grid === gs ? null : current));
     };
   }, [currentPageId]);
 
   // Sync editing mode with GridStack static mode & DOM classes
   useLayoutEffect(() => {
     if (!grid) return;
-    grid.setStatic(!isEditing);
+    const mountedGrid = gridRef.current;
+    if (mountedGrid?.grid !== grid || !grid.opts || !grid.engine) return;
+    mountedGrid.isPageLocked = isPageLocked;
+    grid.setStatic(!isLayoutEditing);
+    containerRef.current?.classList.toggle('grid-stack-editing', isLayoutEditing);
 
-    if (containerRef.current) {
-      if (isEditing) {
-        containerRef.current.classList.add('grid-stack-editing');
-      } else {
-        containerRef.current.classList.remove('grid-stack-editing');
-        if (saveTimeoutRef.current) {
-          clearTimeout(saveTimeoutRef.current);
-          saveTimeoutRef.current = null;
-          flushSaveRef.current(currentPageId);
-        }
-      }
+    if (!isLayoutEditing && saveTimeoutRef.current) {
+      flushSaveRef.current(currentPageId);
     }
-  }, [grid, isEditing, currentPageId]);
+    if (isPageLocked) {
+      resizeSnapshotRef.current = null;
+      if (resizeHudRef.current) resizeHudRef.current.style.display = 'none';
+    }
+  }, [grid, isLayoutEditing, isPageLocked, currentPageId]);
 
   // Sync dynamic collision avoidance mode changes on active grid
   useLayoutEffect(() => {
@@ -884,6 +913,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
     };
 
     const handleResizeStart = (_e: Event, el: HTMLElement) => {
+      if (isPageLockedRef.current) return;
       if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
       updateResizeHud(el);
 
@@ -914,6 +944,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
     };
 
     const handleResize = (_e: Event, el: HTMLElement) => {
+      if (isPageLockedRef.current) return;
       updateResizeHud(el);
 
       const snapshot = resizeSnapshotRef.current;
@@ -955,6 +986,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
     grid.on('resize', handleResize);
 
     const debouncedSave = (e: Event, el: HTMLElement) => {
+      if (isPageLockedRef.current) return;
       handleResizeStop(e, el);
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = setTimeout(() => flushSaveRef.current(currentPageId), 150);
@@ -989,6 +1021,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
 
   // Flush pending save and exit editing mode
   const handleDoneEditing = useCallback(() => {
+    if (isPageLockedRef.current) return;
     flushSave(currentPageId);
     onToggleEditing();
   }, [currentPageId, flushSave, onToggleEditing]);
@@ -996,7 +1029,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
   // Batch Apply Preset Size to all site cards on current desktop
   const handleApplySizeToAll = useCallback(
     (targetW: number, targetH: number) => {
-      if (!grid || !grid.engine) return;
+      if (isPageLockedRef.current || !grid || !grid.engine) return;
 
       const safeW = Math.min(60, Math.max(1, targetW));
       const safeH = Math.max(1, targetH);
@@ -1121,7 +1154,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
 
   // Reset to default coordinates
   const handleResetDefault = useCallback(() => {
-    if (!grid || !grid.engine) return;
+    if (isPageLockedRef.current || !grid || !grid.engine) return;
     if (window.confirm(t('freeLayoutResetConfirm', settings.language))) {
       const defaults = computeDefaults();
       const items = Object.values(defaults).map((d) => ({
@@ -1170,7 +1203,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
     // 1. Only respond to primary mouse button (left click)
     if (e.button !== 0) return;
     // 2. Disabled during editing mode to prevent conflict with widget repositioning
-    if (isEditing) return;
+    if (isLayoutEditing) return;
     // 3. Only enabled when multiple desktop pages exist
     if (!gridPages || gridPages.length <= 1 || !onSelectPage) return;
 
@@ -1225,13 +1258,13 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
         if (dx < 0) {
           // Swipe Left -> Next desktop page
           if (currentIdx < gridPages.length - 1) {
-            flushSave(currentPageId);
+            if (!isPageLockedRef.current) flushSaveRef.current(currentPageId);
             onSelectPage(gridPages[currentIdx + 1].id);
           }
         } else {
           // Swipe Right -> Previous desktop page
           if (currentIdx > 0) {
-            flushSave(currentPageId);
+            if (!isPageLockedRef.current) flushSaveRef.current(currentPageId);
             onSelectPage(gridPages[currentIdx - 1].id);
           }
         }
@@ -1242,7 +1275,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
-  }, [isEditing, gridPages, currentPageId, onSelectPage]);
+  }, [isLayoutEditing, gridPages, currentPageId, onSelectPage]);
 
   return (
     <div
@@ -1322,7 +1355,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
       `}</style>
 
       {/* Floating Free Layout Toolbar (Portaled directly to document.body, flush to top edge with orange tab attached) */}
-      {isEditing && typeof document !== 'undefined' && createPortal(
+      {isLayoutEditing && typeof document !== 'undefined' && createPortal(
         <div
           className={`fixed top-0 left-1/2 -translate-x-1/2 z-[9999] select-none flex flex-col items-center transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             isBarHovered || isBarPinned || sizeMenuOpen ? 'translate-y-0' : '-translate-y-[calc(100%-8px)]'
@@ -1351,7 +1384,9 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
             {/* Toggle Overlap */}
             <button
               type="button"
-              onClick={() => onUpdateSettings({ freeLayoutAllowOverlap: !allowOverlap })}
+              onClick={() => {
+                if (!isPageLockedRef.current) onUpdateSettings({ freeLayoutAllowOverlap: !allowOverlap });
+              }}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium transition-all cursor-pointer shrink-0 ${
                 allowOverlap
                   ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-amber-500/30 font-semibold'
@@ -1371,7 +1406,9 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
             {/* Category / Grouping Toggle Switch */}
             <button
               type="button"
-              onClick={() => onUpdateSettings({ showCategories: !showCategories })}
+              onClick={() => {
+                if (!isPageLockedRef.current) onUpdateSettings({ showCategories: !showCategories });
+              }}
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium transition-all cursor-pointer shrink-0 ${
                 showCategories
                   ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-amber-500/30 font-semibold'
@@ -1645,7 +1682,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
             <SearchWidget
               settings={settings}
               resolvedColors={resolvedColors}
-              isEditing={isEditing}
+              isEditing={isLayoutEditing}
               onEngineChange={onEngineChange}
             />
           </GridItemPortal>
@@ -1676,9 +1713,9 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
                 isLight={isLight}
                 resolvedColors={resolvedColors}
                 language={settings.language}
-                isEditing={isEditing}
+                isEditing={isLayoutEditing}
                 onSelect={handleSelectTab}
-                onContextMenu={(e, cat) => {
+                onContextMenu={isPageLocked ? undefined : (e, cat) => {
                   setContextMenuCat({ category: cat, x: e.clientX, y: e.clientY });
                 }}
               />
@@ -1716,7 +1753,8 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
                 customWidth="100%"
                 customHeight="100%"
                 disableInternalDrag={true}
-                isEditing={isEditing}
+                isPageLocked={isPageLocked}
+                isEditing={isLayoutEditing}
                 onApplySizeToAll={handleApplySiteCardSizeToAll}
                 onEdit={onEditSite}
                 onDelete={onDeleteSite}
@@ -1739,8 +1777,9 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
           settings={settings}
           resolvedColors={resolvedColors}
           isLight={isLight}
+          isPageLocked={isPageLocked}
           onSelectPage={(targetId) => {
-            flushSave(currentPageId);
+            if (!isPageLocked) flushSave(currentPageId);
             onSelectPage?.(targetId);
           }}
           onAddPage={onAddPage}
@@ -1750,7 +1789,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
       )}
 
       {/* Category Pill Context Menu */}
-      {contextMenuCat && typeof document !== 'undefined' && createPortal(
+      {!isPageLocked && contextMenuCat && typeof document !== 'undefined' && createPortal(
         <div
           className="fixed inset-0 z-[10000] cursor-default"
           onClick={() => setContextMenuCat(null)}
@@ -1805,13 +1844,14 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
 
       {/* Category Modal for adding / editing categories */}
       <CategoryModal
-        isOpen={modalCategory !== undefined}
+        isOpen={!isPageLocked && modalCategory !== undefined}
         category={modalCategory ?? null}
         settings={settings}
         gridPages={gridPages}
         activeGridPageId={currentPageId}
         onClose={() => setModalCategory(undefined)}
         onSave={(catId, data) => {
+          if (isPageLockedRef.current) return;
           if (catId) {
             onUpdateCategory?.(catId, data);
           } else {
@@ -1820,6 +1860,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
           setModalCategory(undefined);
         }}
         onDelete={(catId, deleteSites) => {
+          if (isPageLockedRef.current) return;
           onDeleteCategory?.(catId, deleteSites);
           setModalCategory(undefined);
         }}
@@ -1829,7 +1870,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
       />
 
       {/* Confirm Delete Category Modal */}
-      {confirmDeleteCat && (
+      {!isPageLocked && confirmDeleteCat && (
         <ConfirmModal
           isOpen={true}
           type="danger"
@@ -1838,6 +1879,7 @@ export const FreeCanvas: React.FC<FreeCanvasProps> = React.memo(({
           confirmText={t('deleteCategory', settings.language)}
           cancelText={t('cancel', settings.language)}
           onConfirm={() => {
+            if (isPageLockedRef.current) return;
             onDeleteCategory?.(confirmDeleteCat.id, deleteCategorySites);
             setConfirmDeleteCat(null);
           }}

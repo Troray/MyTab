@@ -20,6 +20,7 @@ interface HeaderFreeGridProps {
   resolvedColors?: ResolvedTextColors;
   isLight?: boolean;
   isEditing: boolean;
+  isPageLocked?: boolean;
   onToggleEditing?: () => void;
   headerLayout?: FreeCanvasLayoutMap;
   onUpdateLayout: (map: FreeCanvasLayoutMap) => void;
@@ -125,6 +126,7 @@ export const HeaderFreeGrid: React.FC<HeaderFreeGridProps> = React.memo(({
   resolvedColors,
   isLight: propsIsLight,
   isEditing,
+  isPageLocked = false,
   onToggleEditing,
   headerLayout = {},
   onUpdateLayout,
@@ -136,6 +138,9 @@ export const HeaderFreeGrid: React.FC<HeaderFreeGridProps> = React.memo(({
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isLight = propsIsLight !== undefined ? propsIsLight : isLightMode(settings.mode);
+  const isLayoutEditing = isEditing && !isPageLocked;
+  const isPageLockedRef = useRef(isPageLocked);
+  isPageLockedRef.current = isPageLocked;
 
   // Compute default layout for Header: Centered layout (tight, zero wasted vertical space)
   const computeDefaults = useCallback((): FreeCanvasLayoutMap => {
@@ -284,6 +289,7 @@ export const HeaderFreeGrid: React.FC<HeaderFreeGridProps> = React.memo(({
       clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = null;
     }
+    if (isPageLockedRef.current) return;
     const gs = gridRef.current;
     if (!gs || !gs.engine) return;
     const nodes = getSafeGridNodes(gs);
@@ -341,8 +347,13 @@ export const HeaderFreeGrid: React.FC<HeaderFreeGridProps> = React.memo(({
       },
     };
 
+    const existingGrid = (el as any).gridstack as GridStack | undefined;
+    if (existingGrid && (!existingGrid.opts || !existingGrid.engine)) {
+      delete (el as any).gridstack;
+    }
+
     const gs = GridStack.init(options, el);
-    if (!gs) return;
+    if (!gs || !gs.opts || !gs.engine) return;
 
     // Apply overlap bypass
     const engine: any = gs.engine;
@@ -359,36 +370,39 @@ export const HeaderFreeGrid: React.FC<HeaderFreeGridProps> = React.memo(({
     setGrid(gs);
 
     return () => {
-      flushSaveRef.current();
+      const isCurrentGrid = gridRef.current === gs;
+      if (isCurrentGrid) {
+        flushSaveRef.current();
+      }
       try {
-        gs.destroy(false);
+        if (gs.opts) gs.destroy(false);
       } catch {
         // already destroyed
       }
-      gridRef.current = null;
-      setGrid(null);
+      if (gridRef.current === gs) {
+        gridRef.current = null;
+      }
+      setGrid((current) => (current === gs ? null : current));
     };
   }, []);
 
   // Sync editing mode
   useLayoutEffect(() => {
-    if (!grid) return;
-    grid.setStatic(!isEditing);
-
-    if (containerRef.current) {
-      if (isEditing) {
-        containerRef.current.classList.add('header-grid-editing');
-      } else {
-        containerRef.current.classList.remove('header-grid-editing');
-      }
+    if (!grid || !grid.opts || !grid.engine || gridRef.current !== grid) return;
+    grid.setStatic(!isLayoutEditing);
+    containerRef.current?.classList.toggle('header-grid-editing', isLayoutEditing);
+    if (isPageLocked && saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
     }
-  }, [grid, isEditing]);
+  }, [grid, isLayoutEditing, isPageLocked]);
 
   // Listen to drag/resize stops to persist
   useEffect(() => {
     if (!grid) return;
 
     const debouncedSave = () => {
+      if (isPageLockedRef.current) return;
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = setTimeout(() => flushSaveRef.current(), 150);
     };
@@ -407,12 +421,14 @@ export const HeaderFreeGrid: React.FC<HeaderFreeGridProps> = React.memo(({
 
   // Apply split preset
   const handleApplySplit = () => {
+    if (isPageLocked) return;
     const split = computeSplitPreset();
     onUpdateLayout(split);
   };
 
   // Apply centered preset
   const handleApplyCentered = () => {
+    if (isPageLocked) return;
     const centered = computeDefaults();
     onUpdateLayout(centered);
   };
@@ -451,7 +467,7 @@ export const HeaderFreeGrid: React.FC<HeaderFreeGridProps> = React.memo(({
       `}</style>
 
       {/* Floating Toolbar when Editing Header (Portaled to document.body, does not displace content) */}
-      {isEditing && typeof document !== 'undefined' && createPortal(
+      {isLayoutEditing && typeof document !== 'undefined' && createPortal(
         <div
           className={`fixed top-3 left-1/2 -translate-x-1/2 z-[9999] flex items-center gap-1.5 px-3 py-1.5 rounded-2xl shadow-2xl border backdrop-blur-xl animate-fade-in text-xs font-medium select-none ${
             isLight
@@ -619,7 +635,7 @@ export const HeaderFreeGrid: React.FC<HeaderFreeGridProps> = React.memo(({
             <SearchWidget
               settings={settings}
               resolvedColors={resolvedColors}
-              isEditing={isEditing}
+              isEditing={isLayoutEditing}
               onEngineChange={onEngineChange}
             />
           </GridItemPortal>

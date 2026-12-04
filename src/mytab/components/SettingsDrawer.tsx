@@ -49,10 +49,70 @@ import { resolveBestSyncProvider } from '../../utils/syncHelper';
 import { UnsplashTopicModal } from './UnsplashTopicModal';
 import { ToggleSwitch } from './ToggleSwitch';
 import { fetchUnsplashRandomPhoto, preloadImage } from '../../services/unsplash';
+import { buildBackupExportOptions } from '../../utils/backupExport';
+
+const LOCKED_LAYOUT_SETTING_KEYS = new Set<keyof ThemeSettings>([
+  'cardBlur',
+  'cardOpacity',
+  'cardSize',
+  'iconSizeRatio',
+  'gridIconSize',
+  'maxCardsPerRow',
+  'showSearch',
+  'showClock',
+  'showGreeting',
+  'showDate',
+  'showLunar',
+  'showCardBackground',
+  'showSiteTitle',
+  'showCategories',
+  'categoryDisplayMode',
+  'maxNavCategories',
+  'iconSpacing',
+  'gridGapX',
+  'gridGapY',
+  'gridTitleFontSize',
+  'gridCategoryFontSize',
+  'gridIconTextGap',
+  'gridTextLineGap',
+  'gridIconBgType',
+  'gridIconBgColor',
+  'boardColumnsPerRow',
+  'boardCardGap',
+  'boardTitleAlign',
+  'boardTitleSize',
+  'boardItemSpacing',
+  'boardShowCardBackground',
+  'boardCardOpacity',
+  'boardAlign',
+  'boardAlwaysShowIcons',
+  'boardIconSize',
+  'boardSiteFontSize',
+  'boardIconTextGap',
+  'listCardWidth',
+  'listCardHeight',
+  'listIconSize',
+  'listTitleFontSize',
+  'listDescFontSize',
+  'listCategoryFontSize',
+  'listGapX',
+  'listGapY',
+  'listIconTextGap',
+  'listCardOpacity',
+  'listShowCardBackground',
+  'listIconBgType',
+  'listIconBgColor',
+  'freeLayoutAllowOverlap',
+  'freeLayoutSnapGrid',
+  'gridShowTooltip',
+  'boardShowTooltip',
+  'listShowTooltip',
+]);
 
 interface SettingsDrawerProps {
   isOpen: boolean;
   appState: AppState;
+  isPageLocked?: boolean;
   onClose: () => void;
   onUpdateSettings: (settings: Partial<ThemeSettings>) => void;
   onResetSiteIconBgs?: () => void;
@@ -69,6 +129,7 @@ interface SettingsDrawerProps {
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   isOpen,
   appState,
+  isPageLocked = false,
   onClose,
   onUpdateSettings,
   onResetSiteIconBgs,
@@ -107,8 +168,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [exportNormal, setExportNormal] = useState(true);
   const [exportPrivate, setExportPrivate] = useState(false);
   const [exportCredentials, setExportCredentials] = useState(false);
+  const isPageLockedRef = useRef(isPageLocked);
+  isPageLockedRef.current = isPageLocked;
 
   const handleResetToInherited = async () => {
+    if (isPageLockedRef.current) return;
     await resetProfileSettings('private');
     setResetSuccess(true);
     setTimeout(() => setResetSuccess(false), 2000);
@@ -142,7 +206,26 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   if (!isOpen) return null;
 
   const handleSettingsChange = (fields: Partial<ThemeSettings>) => {
-    onUpdateSettings(fields);
+    const editableFields = isPageLockedRef.current
+      ? Object.fromEntries(
+          Object.entries(fields).filter(([key]) => !LOCKED_LAYOUT_SETTING_KEYS.has(key as keyof ThemeSettings))
+        ) as Partial<ThemeSettings>
+      : fields;
+    if (Object.keys(editableFields).length > 0) {
+      onUpdateSettings(editableFields);
+    }
+  };
+
+  const handleResetSiteIconBgs = () => {
+    if (!isPageLockedRef.current && onResetSiteIconBgs) onResetSiteIconBgs();
+  };
+
+  const handleResetFreeWidgets = () => {
+    if (!isPageLockedRef.current && onResetFreeWidgets) onResetFreeWidgets();
+  };
+
+  const handleOpenBookmarkImport = () => {
+    if (!isPageLockedRef.current) onOpenBookmarkImport?.();
   };
 
   const handleRefreshUnsplash = async (customFields?: Partial<ThemeSettings>) => {
@@ -298,7 +381,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   };
 
   const handleExport = async () => {
-    const json = await exportAllData();
+    const options = buildBackupExportOptions(exportNormal, exportPrivate, exportCredentials);
+    if (!options) {
+      setImportStatus({ success: false, text: t('exportSpaceRequired', settings.language) });
+      return;
+    }
+
+    const json = await exportAllData(options.profiles, options.includeCredentials);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -309,14 +398,20 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isPageLockedRef.current) {
+      e.target.value = '';
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
     reader.onload = async () => {
+      if (isPageLockedRef.current) return;
       if (typeof reader.result === 'string') {
         if (importTimerRef.current) clearTimeout(importTimerRef.current);
         const res = await importData(reader.result);
+        if (isPageLockedRef.current) return;
         if (res.success) {
           setImportStatus({ success: true, text: t('importSuccess', settings.language) });
           importTimerRef.current = setTimeout(() => {
@@ -461,7 +556,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     <button
                       type="button"
                       onClick={handleResetToInherited}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium text-[11px] transition-colors cursor-pointer active:scale-95 ${isLight
+                      disabled={isPageLocked}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium text-[11px] transition-colors cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${isLight
                           ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-900'
                           : 'bg-amber-500/25 hover:bg-amber-500/35 text-amber-100'
                         }`}
@@ -1239,7 +1335,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           )}
 
                           {/* Reset Board Layout Defaults Button */}
-                          <div className="pt-2">
+                          {!isPageLocked && <div className="pt-2">
                             <button
                               type="button"
                               onClick={() => handleSettingsChange({
@@ -1264,7 +1360,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                               <RotateCcw className="w-3.5 h-3.5" />
                               <span>{t('resetCardLayout', settings.language)}</span>
                             </button>
-                          </div>
+                          </div>}
                         </>
                       ) : settings.layoutMode === 'list' ? (
                         <>
@@ -1555,7 +1651,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                                     type="button"
                                     onClick={() => {
                                       handleSettingsChange({ listIconBgType: item.id });
-                                      onResetSiteIconBgs?.();
+                                      handleResetSiteIconBgs();
                                     }}
                                     className={`py-1.5 px-1 rounded-lg text-xs font-medium transition-all cursor-pointer active:scale-95 text-center truncate ${
                                       isSelected
@@ -1597,7 +1693,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                                       }
                                       onChange={(e) => {
                                         handleSettingsChange({ listIconBgColor: e.target.value });
-                                        onResetSiteIconBgs?.();
+                                        handleResetSiteIconBgs();
                                       }}
                                       className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
                                     />
@@ -1609,7 +1705,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                                       let val = e.target.value.trim();
                                       if (!val.startsWith('#') && val.length > 0) val = '#' + val;
                                       handleSettingsChange({ listIconBgColor: val });
-                                      onResetSiteIconBgs?.();
+                                      handleResetSiteIconBgs();
                                     }}
                                     placeholder="#F3F3F3"
                                     maxLength={7}
@@ -1632,7 +1728,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                                         type="button"
                                         onClick={() => {
                                           handleSettingsChange({ listIconBgColor: hex });
-                                          onResetSiteIconBgs?.();
+                                          handleResetSiteIconBgs();
                                         }}
                                         style={{ backgroundColor: hex, width: 22, height: 22, minWidth: 22, minHeight: 22 }}
                                         className={`rounded-full transition-all cursor-pointer shrink-0 flex items-center justify-center ${
@@ -1651,7 +1747,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           </div>
 
                           {/* Reset List Layout Defaults Button */}
-                          <div className="pt-2">
+                          {!isPageLocked && <div className="pt-2">
                             <button
                               type="button"
                               onClick={() => {
@@ -1671,7 +1767,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                                   listIconBgType: 'frosted',
                                   listIconBgColor: '#ffffff',
                                 });
-                                onResetSiteIconBgs?.();
+                                handleResetSiteIconBgs();
                               }}
                               className={`w-full py-2 px-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${isLight
                                   ? 'bg-black/[0.03] border-black/8 text-slate-600 hover:bg-black/[0.06] hover:text-slate-900'
@@ -1681,7 +1777,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                               <RotateCcw className="w-3.5 h-3.5" />
                               <span>{t('resetCardLayout', settings.language)}</span>
                             </button>
-                          </div>
+                          </div>}
                         </>
                       ) : (
                         <>
@@ -1884,7 +1980,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                                     type="button"
                                     onClick={() => {
                                       handleSettingsChange({ gridIconBgType: item.id });
-                                      onResetSiteIconBgs?.();
+                                      handleResetSiteIconBgs();
                                     }}
                                     className={`py-1.5 px-1 rounded-lg text-xs font-medium transition-all cursor-pointer active:scale-95 text-center truncate ${
                                       isSelected
@@ -1926,7 +2022,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                                       }
                                       onChange={(e) => {
                                         handleSettingsChange({ gridIconBgColor: e.target.value });
-                                        onResetSiteIconBgs?.();
+                                        handleResetSiteIconBgs();
                                       }}
                                       className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
                                     />
@@ -1938,7 +2034,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                                       let val = e.target.value.trim();
                                       if (!val.startsWith('#') && val.length > 0) val = '#' + val;
                                       handleSettingsChange({ gridIconBgColor: val });
-                                      onResetSiteIconBgs?.();
+                                      handleResetSiteIconBgs();
                                     }}
                                     placeholder="#F3F3F3"
                                     maxLength={7}
@@ -1961,7 +2057,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                                         type="button"
                                         onClick={() => {
                                           handleSettingsChange({ gridIconBgColor: hex });
-                                          onResetSiteIconBgs?.();
+                                          handleResetSiteIconBgs();
                                         }}
                                         style={{ backgroundColor: hex, width: 22, height: 22, minWidth: 22, minHeight: 22 }}
                                         className={`rounded-full transition-all cursor-pointer shrink-0 flex items-center justify-center ${
@@ -1980,7 +2076,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           </div>
 
                           {/* Reset Card Layout Defaults Button */}
-                          <div className="pt-2">
+                          {!isPageLocked && <div className="pt-2">
                             <button
                               type="button"
                               onClick={() => {
@@ -1996,8 +2092,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                                   gridIconBgType: 'frosted',
                                   gridIconBgColor: '#ffffff',
                                 });
-                                onResetSiteIconBgs?.();
-                                onResetFreeWidgets?.();
+                                handleResetSiteIconBgs();
+                                handleResetFreeWidgets();
                               }}
                               className={`w-full py-2 px-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${isLight
                                   ? 'bg-black/[0.03] border-black/8 text-slate-600 hover:bg-black/[0.06] hover:text-slate-900'
@@ -2007,7 +2103,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                               <RotateCcw className="w-3.5 h-3.5" />
                               <span>{t('resetCardLayout', settings.language)}</span>
                             </button>
-                          </div>
+                          </div>}
                         </>
                       )}
                     </div>
@@ -2360,7 +2456,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             {activeTab === 'backup' && (
               <div className="space-y-4">
                 {/* Bookmark Import Card */}
-                <div
+                {!isPageLocked && <div
                   className={`p-4 rounded-2xl border space-y-3 ${isLight ? 'bg-black/[0.02] border-black/10 text-slate-800' : 'bg-white/[0.04] border-white/10 text-white/70'
                     }`}
                 >
@@ -2383,17 +2479,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => {
-                      if (onOpenBookmarkImport) {
-                        onOpenBookmarkImport();
-                      }
-                    }}
+                    onClick={handleOpenBookmarkImport}
                     className="glass-btn-primary flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-xs duration-0 cursor-pointer active:scale-95"
                   >
                     <Bookmark className="w-3.5 h-3.5" />
                     <span>{t('importBookmarks', settings.language)}</span>
                   </button>
-                </div>
+                </div>}
 
                 <div
                   className={`p-4 rounded-2xl border space-y-3 ${isLight ? 'bg-black/[0.02] border-black/10 text-slate-800' : 'bg-white/[0.04] border-white/10 text-white/70'
@@ -2465,7 +2557,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                       <span>{t('exportData', settings.language)}</span>
                     </button>
 
-                    <label
+                    {!isPageLocked && <label
                       className={`flex items-center justify-center gap-2 w-full py-2.5 rounded-xl border text-xs font-medium duration-0 cursor-pointer ${isLight ? 'bg-black/[0.03] hover:bg-black/[0.07] border-black/10 text-slate-700 hover:text-slate-900' : 'bg-white/10 hover:bg-white/20 border-white/15 text-white'
                         }`}
                     >
@@ -2477,7 +2569,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         onChange={handleImportFile}
                         className="hidden"
                       />
-                    </label>
+                    </label>}
                   </div>
 
                   {/* Reset Feature Tours */}
