@@ -42,6 +42,7 @@ import { isLightMode } from '../../utils/constants';
 interface BookmarkImportModalProps {
   isOpen: boolean;
   appState: AppState;
+  isPageLocked?: boolean;
   onClose: () => void;
   onImportSuccess: () => void;
 }
@@ -81,12 +82,14 @@ function getDescendantFolderIds(node: RawBookmarkNode): string[] {
 export const BookmarkImportModal: React.FC<BookmarkImportModalProps> = ({
   isOpen,
   appState,
+  isPageLocked: isPageLockedProp,
   onClose,
   onImportSuccess,
 }) => {
   const isLight = isLightMode(appState.settings.mode);
   const language = appState.settings.language;
   const isPrivateSpace = appState.profileId === 'private';
+  const isPageLocked = isPageLockedProp ?? appState.isPageLocked ?? false;
 
   const [step, setStep] = useState<WizardStep>('source');
   const [rootNodes, setRootNodes] = useState<RawBookmarkNode[]>([]);
@@ -274,6 +277,11 @@ export const BookmarkImportModal: React.FC<BookmarkImportModalProps> = ({
 
   // Execute import
   const handleExecuteImport = async () => {
+    if (isPageLocked) {
+      setErrorMessage('Cannot import bookmarks while this page is locked');
+      return;
+    }
+
     setStep('executing');
     setIsLoading(true);
 
@@ -1041,7 +1049,7 @@ export const BookmarkImportModal: React.FC<BookmarkImportModalProps> = ({
               <button
                 type="button"
                 onClick={handleExecuteImport}
-                disabled={previewStats.validUrls === 0}
+                disabled={isPageLocked || previewStats.validUrls === 0}
                 className="glass-btn-primary flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-medium cursor-pointer duration-0 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Sparkles className="w-3.5 h-3.5" />

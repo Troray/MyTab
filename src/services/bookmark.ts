@@ -104,6 +104,9 @@ export async function checkBookmarkExists(url: string, profileId?: ProfileId): P
 export async function addBookmark(input: AddBookmarkInput, profileId?: ProfileId): Promise<AddBookmarkResult> {
   try {
     const state = await loadAppState(profileId);
+    if (state.isPageLocked) {
+      return { success: false, error: 'Cannot add bookmark while this page is locked' };
+    }
     
     // Determine sort order (append to end)
     const sortOrder = state.sites.length;

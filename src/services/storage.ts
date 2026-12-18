@@ -138,6 +138,7 @@ export function createDefaultNormalProfile(): ProfileData {
     activeCategoryId: 'all',
     gridPages: DEFAULT_GRID_PAGES,
     activeGridPageId: 'page-1',
+    isPageLocked: false,
     pageCategoryMap: { 'page-1': 'all' },
   };
 }
@@ -152,6 +153,7 @@ export function createDefaultPrivateProfile(): ProfileData {
     activeCategoryId: 'all',
     gridPages: DEFAULT_GRID_PAGES,
     activeGridPageId: 'page-1',
+    isPageLocked: false,
     pageCategoryMap: { 'page-1': 'all' },
     settings: {
       backgroundType: 'gradient',
@@ -194,6 +196,12 @@ export async function loadProfileContainer(): Promise<ProfileContainer> {
       profiles.private.categories = [];
       modified = true;
     }
+    for (const profileId of ['normal', 'private'] as const) {
+      if (typeof profiles[profileId].isPageLocked !== 'boolean') {
+        profiles[profileId] = { ...profiles[profileId], isPageLocked: false };
+        modified = true;
+      }
+    }
     if (modified) {
       const updatedContainer: ProfileContainer = { version: 2, profiles };
       await setItem(STORAGE_KEYS.PROFILE_DATA, updatedContainer);
@@ -215,6 +223,7 @@ export async function loadProfileContainer(): Promise<ProfileContainer> {
     sites: hasLegacyData && legacySites ? legacySites : DEFAULT_SITES,
     categories: hasLegacyData && legacyCategories ? legacyCategories : DEFAULT_CATEGORIES,
     activeCategoryId: legacyActiveCategory || 'all',
+    isPageLocked: false,
   };
 
   const privateProfile: ProfileData = createDefaultPrivateProfile();
@@ -333,6 +342,12 @@ export async function loadAppState(targetProfileId?: ProfileId): Promise<AppStat
     if (!profiles.private) {
       profiles.private = createDefaultPrivateProfile();
       modified = true;
+    }
+    for (const profileId of ['normal', 'private'] as const) {
+      if (typeof profiles[profileId].isPageLocked !== 'boolean') {
+        profiles[profileId] = { ...profiles[profileId], isPageLocked: false };
+        modified = true;
+      }
     }
     if (modified) {
       container = { version: 2, profiles };
@@ -472,6 +487,7 @@ export async function loadAppState(targetProfileId?: ProfileId): Promise<AppStat
     sites: normalizedSites,
     categories: normalizedCategories,
     activeCategoryId: currentProfile.activeCategoryId,
+    isPageLocked: currentProfile.isPageLocked ?? false,
     pageCategoryMap: currentProfile.pageCategoryMap || {},
     freeLayouts: currentProfile.freeLayouts || {},
     gridPages: effectiveGridPages,
@@ -653,6 +669,14 @@ export async function saveActiveGridPageId(activeGridPageId: string, profileId?:
   await updateProfile(targetId, (profile) => ({
     ...profile,
     activeGridPageId,
+  }));
+}
+
+export async function savePageLocked(isPageLocked: boolean, profileId?: ProfileId): Promise<void> {
+  const targetId = profileId || (await getCurrentProfileId());
+  await updateProfile(targetId, (profile) => ({
+    ...profile,
+    isPageLocked,
   }));
 }
 
@@ -882,9 +906,29 @@ export async function importData(
   try {
     const data = JSON.parse(jsonString);
     let hasCredentials = false;
+    const lockedProfileError = 'Cannot import data into a locked profile';
+    const readLockedProfileIds = async (profileIds: ProfileId[]): Promise<ProfileId[]> => {
+      const storedContainer = await getItem<ProfileContainer | null>(STORAGE_KEYS.PROFILE_DATA, null);
+      return profileIds.filter((profileId) => storedContainer?.profiles?.[profileId]?.isPageLocked === true);
+    };
 
     // Check V2 format with profiles
     if (data.version === 2 && data.profiles && typeof data.profiles === 'object') {
+      const importTargets = new Set<ProfileId>();
+      for (const key of Object.keys(data.profiles) as ProfileId[]) {
+        const profile = data.profiles[key];
+        if (profile && Array.isArray(profile.sites) && Array.isArray(profile.categories)) {
+          importTargets.add(targetProfileId || key);
+        }
+      }
+      const guardTargets = Array.from(importTargets);
+      if (data.settings && typeof data.settings === 'object') {
+        guardTargets.push('normal');
+      }
+      if ((await readLockedProfileIds(guardTargets)).length > 0) {
+        return { success: false, error: lockedProfileError };
+      }
+
       const currentContainer = await loadProfileContainer();
       const updatedProfiles = { ...currentContainer.profiles };
 
@@ -925,12 +969,18 @@ export async function importData(
             return { ...s, pageId: effectivePageId };
           });
 
+          if (currentContainer.profiles[destId]?.isPageLocked) {
+            return { success: false, error: lockedProfileError };
+          }
           updatedProfiles[destId] = {
             sites: normalizedSites,
             categories: normalizedCats,
             activeCategoryId: isValidCat ? (p.activeCategoryId || 'all') : 'all',
             gridPages: restoredPages,
             activeGridPageId: fallbackPageId,
+            isPageLocked: typeof p.isPageLocked === 'boolean'
+              ? p.isPageLocked
+              : (currentContainer.profiles[destId]?.isPageLocked ?? false),
             pageCategoryMap: p.pageCategoryMap && typeof p.pageCategoryMap === 'object' ? p.pageCategoryMap : { [fallbackPageId]: 'all' },
             ...(p.freeLayouts && typeof p.freeLayouts === 'object' ? { freeLayouts: p.freeLayouts } : (currentContainer.profiles[destId]?.freeLayouts ? { freeLayouts: currentContainer.profiles[destId]?.freeLayouts } : {})),
             ...(p.settings ? { settings: p.settings } : {}),
@@ -939,9 +989,19 @@ export async function importData(
         }
       }
 
+      const freshContainer = await loadProfileContainer();
+      if (guardTargets.some((profileId) => freshContainer.profiles[profileId]?.isPageLocked === true)) {
+        return { success: false, error: lockedProfileError };
+      }
+      const freshProfiles = { ...freshContainer.profiles };
+      for (const profileId of importTargets) {
+        if (updatedProfiles[profileId]) {
+          freshProfiles[profileId] = updatedProfiles[profileId];
+        }
+      }
       await saveProfileContainer({
-        ...currentContainer,
-        profiles: updatedProfiles,
+        ...freshContainer,
+        profiles: freshProfiles,
       });
 
       if (data.settings && typeof data.settings === 'object') {
@@ -974,7 +1034,13 @@ export async function importData(
     }
 
     const targetId = targetProfileId || 'normal';
+    if ((await readLockedProfileIds([targetId])).length > 0) {
+      return { success: false, error: lockedProfileError };
+    }
     await updateProfile(targetId, (prev) => {
+      if (prev.isPageLocked) {
+        throw new Error(lockedProfileError);
+      }
       const newCats: Category[] = data.categories && Array.isArray(data.categories) ? data.categories : prev.categories;
       const isValidCat =
         !prev.activeCategoryId ||
@@ -1015,6 +1081,7 @@ export async function importData(
         activeCategoryId: isValidCat ? prev.activeCategoryId : 'all',
         gridPages: restoredPages,
         activeGridPageId: fallbackPageId,
+        isPageLocked: typeof data.isPageLocked === 'boolean' ? data.isPageLocked : (prev.isPageLocked ?? false),
         pageCategoryMap: prev.pageCategoryMap || { [fallbackPageId]: 'all' },
       };
     });
@@ -1023,7 +1090,10 @@ export async function importData(
       const clean = Object.fromEntries(
         Object.entries(data.settings).filter(([_, v]) => v !== undefined && v !== null)
       );
-      await saveSettings({ ...DEFAULT_SETTINGS, ...clean });
+      const currentContainer = await loadProfileContainer();
+      if (!currentContainer.profiles.normal?.isPageLocked) {
+        await saveSettings({ ...DEFAULT_SETTINGS, ...clean });
+      }
     }
 
     if (data.webdav && typeof data.webdav === 'object') {

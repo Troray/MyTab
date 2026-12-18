@@ -1,7 +1,8 @@
 import { t, Locale } from '../locales';
-import { AppState, SyncPayload, WebdavConfig } from '../types';
-import { getProfileSyncSettings, loadProfileContainer, saveProfileContainer, saveSettings, saveWebdavConfig } from './storage';
+import { AppState, SyncPayload, ThemeSettings, WebdavConfig } from '../types';
+import { getItem, getProfileSyncSettings, loadProfileContainer, saveProfileContainer, saveSettings, saveWebdavConfig, STORAGE_KEYS } from './storage';
 import { applyRemotePayload, buildSyncPayload } from './syncController';
+import { DEFAULT_SETTINGS } from '../utils/constants';
 
 export interface WebdavTestResult {
   success: boolean;
@@ -152,11 +153,11 @@ export async function executeWebdavSync(state: AppState): Promise<SyncResult> {
 
   try {
     const remoteData = await client.download();
-    const container = await loadProfileContainer();
     const syncPolicy = state.syncSettings || (await getProfileSyncSettings());
 
     // 1. Remote doesn't exist yet -> upload local filtered by sync policy
     if (!remoteData) {
+      const container = await loadProfileContainer();
       const payload = buildSyncPayload(container, state.settings, syncPolicy);
       await client.upload(payload);
 
@@ -172,23 +173,28 @@ export async function executeWebdavSync(state: AppState): Promise<SyncResult> {
 
     // 2. Resolve based on conflict strategy
     if (webdav.conflictStrategy === 'local') {
+      const container = await loadProfileContainer();
       const payload = buildSyncPayload(container, state.settings, syncPolicy);
       await client.upload(payload);
     } else {
-      const { updatedContainer, updatedSettings } = applyRemotePayload(
-        container,
-        state.settings,
+      const freshSettings = await getItem<ThemeSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
+      const freshContainer = await loadProfileContainer();
+      const guardedResult = applyRemotePayload(
+        freshContainer,
+        freshSettings,
         remoteData,
         syncPolicy,
-        webdav.conflictStrategy
+        webdav.conflictStrategy,
+        state.isPageLocked ? [state.profileId] : []
       );
-
-      await saveProfileContainer(updatedContainer);
-      await saveSettings(updatedSettings);
+      await saveProfileContainer(guardedResult.updatedContainer);
+      if (guardedResult.updatedSettings !== freshSettings) {
+        await saveSettings(guardedResult.updatedSettings);
+      }
 
       if (webdav.conflictStrategy === 'merge') {
         // Upload merged state back
-        const mergedPayload = buildSyncPayload(updatedContainer, updatedSettings, syncPolicy);
+        const mergedPayload = buildSyncPayload(guardedResult.updatedContainer, guardedResult.updatedSettings, syncPolicy);
         await client.upload(mergedPayload);
       }
     }
@@ -257,6 +263,9 @@ export async function uploadToWebdav(state: AppState): Promise<SyncResult> {
  */
 export async function restoreFromWebdav(state: AppState): Promise<SyncResult> {
   const { webdav } = state;
+  if (state.isPageLocked) {
+    return { success: false, message: 'Cannot restore while this page is locked' };
+  }
   if (!webdav.enabled || !webdav.url) {
     return { success: false, message: t('webdavNotConfigured', state.settings?.language) };
   }
@@ -268,18 +277,22 @@ export async function restoreFromWebdav(state: AppState): Promise<SyncResult> {
       return { success: false, message: t('webdavNoRemote', state.settings?.language) };
     }
 
-    const container = await loadProfileContainer();
     const syncPolicy = state.syncSettings || (await getProfileSyncSettings());
+    const freshContainer = await loadProfileContainer();
+    const freshSettings = await getItem<ThemeSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
     const { updatedContainer, updatedSettings } = applyRemotePayload(
-      container,
-      state.settings,
+      freshContainer,
+      freshSettings,
       remoteData,
       syncPolicy,
-      'remote'
+      'remote',
+      state.isPageLocked ? [state.profileId] : []
     );
 
     await saveProfileContainer(updatedContainer);
-    await saveSettings(updatedSettings);
+    if (updatedSettings !== freshSettings) {
+      await saveSettings(updatedSettings);
+    }
 
     const now = Date.now();
     await saveWebdavConfig({

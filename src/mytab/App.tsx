@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense, lazy } from 'react';
-import { Settings as SettingsIcon, Plus, Pencil, Check, LayoutGrid, Columns3, LayoutList, Globe, Home, FolderPlus, Bookmark, SquarePlus } from 'lucide-react';
+import { Settings as SettingsIcon, Plus, Pencil, Check, LayoutGrid, Columns3, LayoutList, Globe, Home, FolderPlus, Bookmark, SquarePlus, Lock, Unlock } from 'lucide-react';
 import { t } from '../locales';
 import { AppState, Category, GitSyncConfig, GridPage, ProfileSyncSettings, SiteItem, ThemeSettings, WebdavConfig, FreeCanvasLayoutMap } from '../types';
 import {
@@ -14,6 +14,7 @@ import {
   saveProfileSyncSettings,
   saveProfileItems,
   saveGridPages,
+  savePageLocked,
   saveActiveGridPageId,
   saveFreeLayouts,
   saveAllFreeLayouts,
@@ -385,6 +386,34 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
 
   const currentLayoutMode = settings.layoutMode || 'grid';
   const isTourActive = Boolean(appState && !appState.guidedModes?.[currentLayoutMode]);
+  const isPageLocked = appState?.isPageLocked ?? false;
+
+  const handleTogglePageLock = useCallback(async () => {
+    if (!appState) return;
+    const nextLocked = !isPageLocked;
+    setAppState((prev) => (prev ? { ...prev, isPageLocked: nextLocked } : null));
+    if (nextLocked) {
+      setIsFreeLayoutEditing(false);
+      setIsBoardEditing(false);
+      setIsSiteModalOpen(false);
+      setIsCategoryModalOpen(false);
+      setIsBookmarkImportModalOpen(false);
+      setEditingSite(null);
+      setDeletingSite(null);
+    }
+    try {
+      await savePageLocked(nextLocked, appState.profileId);
+    } catch (err) {
+      console.error('[MyTab] Failed to save page lock:', err);
+      setAppState((prev) => (prev ? { ...prev, isPageLocked: !nextLocked } : null));
+    }
+  }, [appState, isPageLocked]);
+
+  useEffect(() => {
+    if (!isPageLocked) return;
+    setIsFreeLayoutEditing(false);
+    setIsBoardEditing(false);
+  }, [isPageLocked]);
 
   const gridPages = useMemo(() => {
     return appState?.gridPages && appState.gridPages.length > 0
@@ -558,6 +587,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
   }, [sites, categories, currentGridCategories, defaultPageId, activeGridPageId]);
 
   const handleAddGridPage = useCallback(async (name?: string) => {
+    if (isPageLocked) return;
     const nextNum = gridPages.length + 1;
     const pageName = name?.trim() || `${t('defaultDesktopName', settings.language)} ${nextNum}`;
     const newPage: GridPage = {
@@ -570,18 +600,19 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
     await saveActiveGridPageId(newPage.id);
     setAppState((prev) => (prev ? { ...prev, gridPages: updatedPages, activeGridPageId: newPage.id } : null));
     setActiveGridPageId(newPage.id);
-  }, [gridPages, settings.language]);
+  }, [gridPages, settings.language, isPageLocked]);
 
   const handleRenameGridPage = useCallback(async (pageId: string, newName: string) => {
+    if (isPageLocked) return;
     const updatedPages = gridPages.map((p) =>
       p.id === pageId ? { ...p, name: newName.trim() } : p
     );
     await saveGridPages(updatedPages);
     setAppState((prev) => (prev ? { ...prev, gridPages: updatedPages } : null));
-  }, [gridPages]);
+  }, [gridPages, isPageLocked]);
 
   const handleDeleteGridPage = useCallback(async (pageId: string) => {
-    if (gridPages.length <= 1) return;
+    if (isPageLocked || gridPages.length <= 1) return;
     await deleteGridPage(pageId);
     const remaining = gridPages.filter((p) => p.id !== pageId);
     const fallbackId = remaining[0]?.id || 'page-1';
@@ -606,9 +637,10 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
     setAppState((prev) =>
       prev ? { ...prev, gridPages: remaining, categories: updatedCategories, sites: updatedSites, activeGridPageId: nextActivePageId, pageCategoryMap: nextCategoryMap } : null
     );
-  }, [gridPages, categories, sites, activeGridPageId, defaultPageId, pageCategoryMap]);
+  }, [gridPages, categories, sites, activeGridPageId, defaultPageId, pageCategoryMap, isPageLocked]);
 
   const handleSaveSite = useCallback(async (siteData: Partial<SiteItem>) => {
+    if (isPageLocked) return;
     let updatedSites: SiteItem[];
     const now = Date.now();
 
@@ -657,24 +689,26 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
     setAppState((prev) => (prev ? { ...prev, sites: updatedSites } : null));
     setIsSiteModalOpen(false);
     setEditingSite(null);
-  }, [sites, editingSite, activeCategoryId, categories, activeGridPageId, defaultPageId]);
+  }, [sites, editingSite, activeCategoryId, categories, activeGridPageId, defaultPageId, isPageLocked]);
 
   const handleDeleteSite = useCallback((siteId: string) => {
+    if (isPageLocked) return;
     const site = sites.find((s) => s.id === siteId);
     if (site) {
       setDeletingSite(site);
     }
-  }, [sites]);
+  }, [sites, isPageLocked]);
 
   const confirmDeleteSite = useCallback(async () => {
-    if (!deletingSite) return;
+    if (isPageLocked || !deletingSite) return;
     const updated = sites.filter((s) => s.id !== deletingSite.id);
     await saveSites(updated);
     setAppState((prev) => (prev ? { ...prev, sites: updated } : null));
     setDeletingSite(null);
-  }, [sites, deletingSite]);
+  }, [sites, deletingSite, isPageLocked]);
 
   const handleReorderSites = useCallback(async (reorderedSites: SiteItem[]) => {
+    if (isPageLocked) return;
     const reorderedMap = new Map(reorderedSites.map((s) => [s.id, s]));
     const isCrossCategory = reorderedSites.some((s) => {
       const orig = sites.find((origSite) => origSite.id === s.id);
@@ -698,9 +732,10 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
     }
     setAppState((prev) => (prev ? { ...prev, sites: updated } : null));
     await saveSites(updated);
-  }, [sites]);
+  }, [sites, isPageLocked]);
 
   const handleAddCategory = useCallback(async (data: { name: string; showInAll: boolean; color?: string; pageId?: string }) => {
+    if (isPageLocked) return;
     const now = Date.now();
     const targetPageId = data.pageId || activeGridPageId || defaultPageId;
     const newCat: Category = {
@@ -717,9 +752,10 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
     const updated = [...categories, newCat];
     await saveCategories(updated);
     setAppState((prev) => (prev ? { ...prev, categories: updated } : null));
-  }, [categories, activeGridPageId, defaultPageId]);
+  }, [categories, activeGridPageId, defaultPageId, isPageLocked]);
 
   const handleUpdateCategory = useCallback(async (id: string, updates: Partial<Category>) => {
+    if (isPageLocked) return;
     const now = Date.now();
     const existing = categories.find((c) => c.id === id);
     const isPageChanged = Boolean(updates.pageId && existing && (existing.pageId || defaultPageId) !== updates.pageId);
@@ -764,9 +800,10 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
         }
         : null
     );
-  }, [categories, sites, defaultPageId, pageCategoryMap]);
+  }, [categories, sites, defaultPageId, pageCategoryMap, isPageLocked]);
 
   const handleMoveCategoryToPage = useCallback(async (categoryId: string, targetPageId: string) => {
+    if (isPageLocked) return;
     await moveCategoryToGridPage(categoryId, targetPageId);
     const now = Date.now();
     const updatedCategories = categories.map((c) =>
@@ -802,9 +839,10 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
         }
         : null
     );
-  }, [categories, sites, pageCategoryMap]);
+  }, [categories, sites, pageCategoryMap, isPageLocked]);
 
   const handleMoveSiteToPage = useCallback(async (siteId: string, targetPageId: string) => {
+    if (isPageLocked) return;
     const site = sites.find((s) => s.id === siteId);
     if (!site) return;
 
@@ -831,9 +869,10 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
       }
       return { ...prev, sites: updatedSites, freeLayouts: updatedFreeLayouts };
     });
-  }, [sites, categories, defaultPageId]);
+  }, [sites, categories, defaultPageId, isPageLocked]);
 
   const handleDeleteCategory = useCallback(async (catId: string, deleteSites: boolean = false) => {
+    if (isPageLocked) return;
     // Cannot delete default categories
     const target = categories.find((c) => c.id === catId);
     if (!target || target.isDefault) return;
@@ -885,7 +924,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
         }
         : null
     );
-  }, [categories, sites, pageCategoryMap, activeCategoryId]);
+  }, [categories, sites, pageCategoryMap, activeCategoryId, isPageLocked]);
 
   const handleSelectCategory = useCallback(async (catId: string) => {
     const nextCategoryMap = {
@@ -905,13 +944,30 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
 
   // Handlers for Settings & WebDAV
   const handleUpdateSettings = (newSettings: Partial<ThemeSettings>) => {
+    const lockedLayoutKeys = new Set([
+      'cardOpacity', 'cardSize', 'iconSizeRatio', 'gridIconSize', 'maxCardsPerRow', 'showSearch',
+      'showClock', 'showGreeting', 'showDate', 'showLunar', 'showCardBackground', 'showSiteTitle',
+      'showCategories', 'categoryDisplayMode', 'maxNavCategories', 'iconSpacing', 'gridGapX', 'gridGapY',
+      'gridTitleFontSize', 'gridCategoryFontSize', 'gridIconTextGap', 'gridTextLineGap', 'gridIconBgType',
+      'gridIconBgColor', 'boardColumnsPerRow', 'boardCardGap', 'boardTitleAlign', 'boardTitleSize',
+      'boardItemSpacing', 'boardShowCardBackground', 'boardCardOpacity', 'boardAlign', 'boardAlwaysShowIcons',
+      'boardIconSize', 'boardSiteFontSize', 'boardIconTextGap', 'listCardWidth', 'listCardHeight',
+      'listIconSize', 'listTitleFontSize', 'listDescFontSize', 'listCategoryFontSize', 'listGapX', 'listGapY',
+      'listIconTextGap', 'listCardOpacity', 'listShowCardBackground', 'listIconBgType', 'listIconBgColor',
+      'cardBlur', 'freeLayoutAllowOverlap', 'freeLayoutSnapGrid', 'gridShowTooltip', 'boardShowTooltip', 'listShowTooltip',
+    ]);
+    const cleanNewSettings = Object.fromEntries(
+      Object.entries(newSettings || {}).filter(([key]) => !isPageLocked || !lockedLayoutKeys.has(key))
+    ) as Partial<ThemeSettings>;
+    if (isPageLocked && Object.keys(cleanNewSettings).length === 0) return;
+
     setAppState((prev) => {
       if (!prev) return prev;
       const cleanPrev = Object.fromEntries(
         Object.entries(prev.settings || {}).filter(([_, v]) => v !== undefined && v !== null)
       );
       const cleanNew = Object.fromEntries(
-        Object.entries(newSettings || {}).filter(([_, v]) => v !== undefined && v !== null)
+        Object.entries(cleanNewSettings || {}).filter(([_, v]) => v !== undefined && v !== null)
       );
       const stampedSettings: ThemeSettings = {
         ...DEFAULT_SETTINGS,
@@ -942,6 +998,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
   };
 
   const handleResetSiteIconBgs = useCallback(async () => {
+    if (isPageLocked) return;
     setAppState((prev) => {
       if (!prev) return prev;
       let hasChange = false;
@@ -964,7 +1021,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
       }
       return prev;
     });
-  }, []);
+  }, [isPageLocked]);
 
   const handleUpdateWebdav = async (newWebdav: WebdavConfig) => {
     await saveWebdavConfig(newWebdav);
@@ -977,6 +1034,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
   };
 
   const handleUpdateFreeLayouts = useCallback(async (pageId: string, map: FreeCanvasLayoutMap) => {
+    if (isPageLocked) return;
     setAppState((prev) => {
       if (!prev) return null;
       return {
@@ -988,10 +1046,10 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
       };
     });
     await saveFreeLayouts(pageId, map);
-  }, []);
+  }, [isPageLocked]);
 
   const handleResetFreeWidgets = useCallback(async () => {
-    if (!appState) return;
+    if (isPageLocked || !appState) return;
     const currentFreeLayouts = appState.freeLayouts || {};
     const updatedFreeLayouts: Record<string, FreeCanvasLayoutMap> = {};
     const allPageIds = new Set([
@@ -1076,7 +1134,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
 
     setAppState((prev) => (prev ? { ...prev, freeLayouts: updatedFreeLayouts } : prev));
     await saveAllFreeLayouts(updatedFreeLayouts);
-  }, [appState, activeGridPageId, settings.showDate, settings.showLunar, settings.showSearch]);
+  }, [appState, activeGridPageId, settings.showDate, settings.showLunar, settings.showSearch, isPageLocked]);
 
   const handleFinishTour = useCallback(async () => {
     const mode = settings.layoutMode || 'grid';
@@ -1091,14 +1149,16 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
   }, []);
 
   const handleOpenEditSite = useCallback((site: SiteItem) => {
+    if (isPageLocked) return;
     setEditingSite(site);
     setIsSiteModalOpen(true);
-  }, []);
+  }, [isPageLocked]);
 
   const handleOpenAddSite = useCallback(() => {
+    if (isPageLocked) return;
     setEditingSite(null);
     setIsSiteModalOpen(true);
-  }, []);
+  }, [isPageLocked]);
 
   const handleOpenSite = useCallback((url: string) => {
     if (settings.openInNewTab) {
@@ -1109,11 +1169,12 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
   }, [settings.openInNewTab]);
 
   const handleAddSiteToCategory = useCallback((categoryId: string) => {
+    if (isPageLocked) return;
     setSiteModalTargetCategoryId(categoryId);
     setAppState((prev) => prev ? { ...prev, activeCategoryId: categoryId } : null);
     setEditingSite(null);
     setIsSiteModalOpen(true);
-  }, []);
+  }, [isPageLocked]);
 
   if (!appState) {
     return null;
@@ -1164,7 +1225,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
         <div
           data-tour="header-tools"
           className={`flex items-center gap-2 -mt-5 -mr-5 md:-mr-8 pt-5 pr-5 md:pr-8 pb-3 pl-4 transition-opacity duration-300 ease-out pointer-events-auto ${
-            isAddHovered || isBoardEditing || isFreeLayoutEditing || isSettingsOpen || isTourActive
+            isAddHovered || isBoardEditing || isFreeLayoutEditing || isSettingsOpen || isTourActive || isPageLocked
               ? 'opacity-100'
               : 'opacity-0 hover:opacity-100 focus-within:opacity-100'
           }`}
@@ -1204,6 +1265,28 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
           </div>
 
 
+
+          {/* Page lock toggle */}
+          <div className="relative group/tooltip flex items-center justify-center">
+            <button
+              type="button"
+              onClick={handleTogglePageLock}
+              aria-pressed={isPageLocked}
+              aria-label={t(isPageLocked ? 'pageUnlock' : 'pageLock', settings.language)}
+              className={`p-2 rounded-lg transition-all duration-150 cursor-pointer active:scale-90 outline-none ${
+                isPageLocked
+                  ? 'bg-amber-500/15 text-amber-500 dark:text-amber-400'
+                  : isLight
+                  ? 'text-slate-700 hover:text-slate-900 hover:bg-black/5'
+                  : 'text-white/80 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              {isPageLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+            </button>
+            <span className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium tracking-tight whitespace-nowrap opacity-0 group-hover/tooltip:opacity-100 transition-opacity duration-150 glass-tooltip z-50">
+              {t(isPageLocked ? 'pageUnlockTooltip' : 'pageLockTooltip', settings.language)}
+            </span>
+          </div>
 
           {/* Quick Layout Switcher (Grid <-> Board <-> List) */}
           <div className="relative group/tooltip flex items-center justify-center">
@@ -1264,6 +1347,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
             >
               <button
                 onClick={() => {
+                  if (isPageLocked) return;
                   setIsAddHovered(false);
                   setIsBookmarkImportModalOpen(true);
                 }}
@@ -1323,10 +1407,11 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
               }`}
             >
               <button
-                onClick={() => {
-                  setIsAddHovered(false);
-                  setIsCategoryModalOpen(true);
-                }}
+                  onClick={() => {
+                    if (isPageLocked) return;
+                    setIsAddHovered(false);
+                    setIsCategoryModalOpen(true);
+                  }}
                 tabIndex={isAddHovered ? 0 : -1}
                 className={`shrink-0 p-2 rounded-lg transition-all duration-150 cursor-pointer active:scale-90 outline-none ${
                   isLight
@@ -1354,6 +1439,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
             >
               <button
                 onClick={() => {
+                  if (isPageLocked) return;
                   if (settings.layoutMode === 'grid') {
                     setIsFreeLayoutEditing((prev) => !prev);
                   } else {
@@ -1405,6 +1491,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
             <div className="relative group/tooltip flex items-center justify-center">
               <button
                 onClick={() => {
+                  if (isPageLocked) return;
                   setIsAddHovered(false);
                   setSiteModalTargetCategoryId(null);
                   setEditingSite(null);
@@ -1458,11 +1545,14 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
             isLight={isLight}
             gridPages={gridPages}
             activeGridPageId={activeGridPageId}
+            isPageLocked={isPageLocked}
             isEditing={isFreeLayoutEditing}
             freeLayouts={appState.freeLayouts}
             onUpdateLayouts={handleUpdateFreeLayouts}
             onUpdateSettings={handleUpdateSettings}
-            onToggleEditing={() => setIsFreeLayoutEditing((prev) => !prev)}
+            onToggleEditing={() => {
+              if (!isPageLocked) setIsFreeLayoutEditing((prev) => !prev);
+            }}
             onOpenSite={handleOpenSite}
             onEditSite={handleOpenEditSite}
             onDeleteSite={handleDeleteSite}
@@ -1493,6 +1583,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
               resolvedColors={resolvedColors}
               isLight={isLight}
               isEditing={isBoardEditing}
+              isPageLocked={isPageLocked}
               onToggleEditing={() => setIsBoardEditing(false)}
               headerLayout={
                 appState?.freeLayouts?.[settings.layoutMode === 'board' ? 'header_board' : 'header_list'] ||
@@ -1518,6 +1609,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
                 resolvedColors={resolvedColors}
                 isLight={isLight}
                 isEditing={isBoardEditing}
+                isPageLocked={isPageLocked}
                 onOpenSite={handleOpenSite}
                 onEditSite={handleOpenEditSite}
                 onDeleteSite={handleDeleteSite}
@@ -1534,6 +1626,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
                 settings={settings}
                 resolvedColors={resolvedColors}
                 isLight={isLight}
+                isPageLocked={isPageLocked}
                 onOpenSite={handleOpenSite}
                 onEditSite={handleOpenEditSite}
                 onDeleteSite={handleDeleteSite}
@@ -1624,6 +1717,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
           <SettingsDrawer
             isOpen={isSettingsOpen}
             appState={appState}
+            isPageLocked={isPageLocked}
             onClose={() => setIsSettingsOpen(false)}
             onUpdateSettings={handleUpdateSettings}
             onResetSiteIconBgs={handleResetSiteIconBgs}
@@ -1648,6 +1742,7 @@ export const App: React.FC<{ initialState?: AppState }> = ({ initialState }) => 
           <BookmarkImportModal
             isOpen={isBookmarkImportModalOpen}
             appState={appState}
+            isPageLocked={isPageLocked}
             onClose={() => setIsBookmarkImportModalOpen(false)}
             onImportSuccess={reloadState}
           />

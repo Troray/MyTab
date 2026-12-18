@@ -174,8 +174,8 @@ export function mergeGridPages(localPages: GridPage[] = [], remotePages: GridPag
 const DEFAULT_EMPTY_CONTAINER: ProfileContainer = {
   version: SYNC_PAYLOAD_VERSION,
   profiles: {
-    normal: { sites: [], categories: [], activeCategoryId: 'all', gridPages: DEFAULT_GRID_PAGES, activeGridPageId: 'page-1', pageCategoryMap: { 'page-1': 'all' } },
-    private: { sites: [], categories: [], activeCategoryId: 'all', gridPages: DEFAULT_GRID_PAGES, activeGridPageId: 'page-1', pageCategoryMap: { 'page-1': 'all' } },
+    normal: { sites: [], categories: [], activeCategoryId: 'all', gridPages: DEFAULT_GRID_PAGES, activeGridPageId: 'page-1', isPageLocked: false, pageCategoryMap: { 'page-1': 'all' } },
+    private: { sites: [], categories: [], activeCategoryId: 'all', gridPages: DEFAULT_GRID_PAGES, activeGridPageId: 'page-1', isPageLocked: false, pageCategoryMap: { 'page-1': 'all' } },
   },
 };
 
@@ -216,6 +216,7 @@ export function buildSyncPayload(
         ? [...safeContainer.profiles.normal.gridPages]
         : [...DEFAULT_GRID_PAGES],
       activeGridPageId: safeContainer.profiles.normal.activeGridPageId || 'page-1',
+      isPageLocked: safeContainer.profiles.normal.isPageLocked ?? false,
       pageCategoryMap: safeContainer.profiles.normal.pageCategoryMap
         ? { ...safeContainer.profiles.normal.pageCategoryMap }
         : { 'page-1': 'all' },
@@ -239,6 +240,7 @@ export function buildSyncPayload(
         ? [...safeContainer.profiles.private.gridPages]
         : [...DEFAULT_GRID_PAGES],
       activeGridPageId: safeContainer.profiles.private.activeGridPageId || 'page-1',
+      isPageLocked: safeContainer.profiles.private.isPageLocked ?? false,
       pageCategoryMap: safeContainer.profiles.private.pageCategoryMap
         ? { ...safeContainer.profiles.private.pageCategoryMap }
         : { 'page-1': 'all' },
@@ -292,6 +294,7 @@ function extractRemoteProfiles(remotePayload?: SyncPayload | null): Partial<Reco
         activeCategoryId: norm.activeCategoryId || 'all',
         gridPages: Array.isArray(norm.gridPages) && norm.gridPages.length > 0 ? norm.gridPages : undefined,
         activeGridPageId: typeof norm.activeGridPageId === 'string' ? norm.activeGridPageId : undefined,
+        isPageLocked: typeof norm.isPageLocked === 'boolean' ? norm.isPageLocked : undefined,
         pageCategoryMap: norm.pageCategoryMap && typeof norm.pageCategoryMap === 'object' ? { ...norm.pageCategoryMap } : undefined,
         ...(norm.freeLayouts && typeof norm.freeLayouts === 'object' ? { freeLayouts: { ...norm.freeLayouts } } : {}),
         ...(norm.settings ? { settings: { ...norm.settings } } : {}),
@@ -306,6 +309,7 @@ function extractRemoteProfiles(remotePayload?: SyncPayload | null): Partial<Reco
         activeCategoryId: priv.activeCategoryId || 'all',
         gridPages: Array.isArray(priv.gridPages) && priv.gridPages.length > 0 ? priv.gridPages : undefined,
         activeGridPageId: typeof priv.activeGridPageId === 'string' ? priv.activeGridPageId : undefined,
+        isPageLocked: typeof priv.isPageLocked === 'boolean' ? priv.isPageLocked : undefined,
         pageCategoryMap: priv.pageCategoryMap && typeof priv.pageCategoryMap === 'object' ? { ...priv.pageCategoryMap } : undefined,
         ...(priv.freeLayouts && typeof priv.freeLayouts === 'object' ? { freeLayouts: { ...priv.freeLayouts } } : {}),
         ...(priv.settings ? { settings: { ...priv.settings } } : {}),
@@ -322,6 +326,7 @@ function extractRemoteProfiles(remotePayload?: SyncPayload | null): Partial<Reco
       categories: Array.isArray(remotePayload.categories) ? remotePayload.categories : [],
       activeCategoryId: 'all',
       gridPages: Array.isArray(remotePayload.gridPages) && remotePayload.gridPages.length > 0 ? remotePayload.gridPages : undefined,
+      isPageLocked: undefined,
       ...(remotePayload.freeLayouts && typeof remotePayload.freeLayouts === 'object' ? { freeLayouts: { ...remotePayload.freeLayouts } } : {}),
     };
   }
@@ -343,7 +348,8 @@ export function applyRemotePayload(
   localSettings: ThemeSettings,
   remotePayload: SyncPayload,
   syncPolicy: ProfileSyncSettings,
-  strategy: ConflictStrategy
+  strategy: ConflictStrategy,
+  protectedProfileIds: ProfileId[] = []
 ): ApplyRemoteResult {
   const safeLocalContainer: ProfileContainer =
     localContainer && typeof localContainer === 'object' && localContainer.profiles
@@ -374,8 +380,12 @@ export function applyRemotePayload(
       activeCategoryId: 'all',
       gridPages: DEFAULT_GRID_PAGES,
       activeGridPageId: 'page-1',
+      isPageLocked: false,
       pageCategoryMap: { 'page-1': 'all' },
     };
+    if (local.isPageLocked || protectedProfileIds.includes(pid)) {
+      continue;
+    }
     const remote = remoteProfiles[pid]!;
 
     if (strategy === 'remote') {
@@ -418,6 +428,7 @@ export function applyRemotePayload(
         sites: cleanRemoteSites,
         categories: cleanRemoteCats,
         activeCategoryId: isValidCat ? preferredCat : 'all',
+        isPageLocked: remote.isPageLocked ?? local.isPageLocked ?? false,
         gridPages: remotePages,
         activeGridPageId: fallbackPageId,
         pageCategoryMap: mergedPageCategoryMap,
@@ -431,6 +442,7 @@ export function applyRemotePayload(
         ...local,
         gridPages: local.gridPages && local.gridPages.length > 0 ? local.gridPages : DEFAULT_GRID_PAGES,
         activeGridPageId: local.activeGridPageId || 'page-1',
+        isPageLocked: local.isPageLocked ?? false,
         pageCategoryMap: local.pageCategoryMap || { 'page-1': 'all' },
         freeLayouts: local.freeLayouts,
       };
@@ -499,6 +511,7 @@ export function applyRemotePayload(
         sites: cleanSites,
         categories: cleanCats,
         activeCategoryId: isValidCat ? preferredCat : 'all',
+        isPageLocked: local.isPageLocked ?? remote.isPageLocked ?? false,
         gridPages: mergedPages,
         activeGridPageId: fallbackPageId,
         pageCategoryMap: mergedPageCategoryMap,
@@ -509,9 +522,11 @@ export function applyRemotePayload(
     }
   }
 
-  // Resolve ThemeSettings
-  let updatedSettings = { ...safeLocalSettings };
-  if (remotePayload.settings && typeof remotePayload.settings === 'object') {
+  // Resolve ThemeSettings. Normal profile locking protects its shared appearance settings.
+  let updatedSettings = safeLocalSettings;
+  const normalProfileLocked =
+    safeLocalContainer.profiles.normal?.isPageLocked === true || protectedProfileIds.includes('normal');
+  if (!(normalProfileLocked && syncPolicy?.normal) && remotePayload.settings && typeof remotePayload.settings === 'object') {
     const localTime = safeLocalSettings.updatedAt || 0;
     const remoteTime = remotePayload.settings.updatedAt || remotePayload.timestamp || 0;
 

@@ -450,6 +450,16 @@ export async function executeBookmarkImport(
 ): Promise<BookmarkImportResult> {
   try {
     const currentState = await loadAppState(options.targetProfileId);
+    if (currentState.isPageLocked) {
+      return {
+        success: false,
+        importedSitesCount: 0,
+        importedCategoriesCount: 0,
+        skippedDuplicatesCount: 0,
+        error: 'Cannot import bookmarks while this page is locked',
+      };
+    }
+
     const existingSites = currentState.sites || [];
     const existingCategories = currentState.categories || [];
 
@@ -550,11 +560,16 @@ export async function executeBookmarkImport(
     }
 
     // Atomic storage persistence
-    await updateProfile(options.targetProfileId, (profile) => ({
-      ...profile,
-      categories: [...profile.categories, ...newCategories],
-      sites: [...profile.sites, ...newSites],
-    }));
+    await updateProfile(options.targetProfileId, (profile) => {
+      if (profile.isPageLocked) {
+        throw new Error('Cannot import bookmarks while this page is locked');
+      }
+      return {
+        ...profile,
+        categories: [...profile.categories, ...newCategories],
+        sites: [...profile.sites, ...newSites],
+      };
+    });
 
     return {
       success: true,

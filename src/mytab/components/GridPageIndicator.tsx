@@ -16,6 +16,7 @@ interface GridPageIndicatorProps {
   language?: string;
   resolvedColors?: ResolvedTextColors;
   isLight?: boolean;
+  isPageLocked?: boolean;
   onSelectPage: (pageId: string) => void;
   onAddPage?: (name?: string) => void;
   onRenamePage: (pageId: string, newName: string) => void;
@@ -31,6 +32,7 @@ export const GridPageIndicator: React.FC<GridPageIndicatorProps> = ({
   language: propLanguage,
   resolvedColors,
   isLight = false,
+  isPageLocked = false,
   onSelectPage,
   onAddPage,
   onRenamePage,
@@ -48,6 +50,15 @@ export const GridPageIndicator: React.FC<GridPageIndicatorProps> = ({
   const [renameInput, setRenameInput] = useState('');
   const [deletingPage, setDeletingPage] = useState<GridPage | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const isPageLockedRef = useRef(isPageLocked);
+  isPageLockedRef.current = isPageLocked;
+
+  useEffect(() => {
+    if (!isPageLocked) return;
+    setContextMenu(null);
+    setRenamingPage(null);
+    setDeletingPage(null);
+  }, [isPageLocked]);
 
   // Close context menu on click outside or Esc
   useEffect(() => {
@@ -69,6 +80,7 @@ export const GridPageIndicator: React.FC<GridPageIndicatorProps> = ({
   }, [contextMenu]);
 
   const handleContextMenu = (e: React.MouseEvent, page: GridPage) => {
+    if (isPageLocked) return;
     e.preventDefault();
     e.stopPropagation();
     const menuWidth = 150;
@@ -81,6 +93,7 @@ export const GridPageIndicator: React.FC<GridPageIndicatorProps> = ({
   };
 
   const startRename = (page: GridPage) => {
+    if (isPageLocked) return;
     const pageIdx = gridPages.findIndex((p) => p.id === page.id);
     setRenamingPage(page);
     setRenameInput(getGridPageDisplayName(page, pageIdx >= 0 ? pageIdx : 0, settings.language));
@@ -89,7 +102,7 @@ export const GridPageIndicator: React.FC<GridPageIndicatorProps> = ({
 
   const handleRenameSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!renamingPage) return;
+    if (isPageLocked || !renamingPage) return;
     const trimmed = renameInput.trim();
     if (trimmed) {
       onRenamePage(renamingPage.id, trimmed);
@@ -112,7 +125,7 @@ export const GridPageIndicator: React.FC<GridPageIndicatorProps> = ({
           <div
             data-tour="grid-page-indicator"
             className={`pointer-events-auto inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border backdrop-blur-xl shadow-lg transition-all duration-300 ease-out ${
-              contextMenu || renamingPage || deletingPage
+              !isPageLocked && (contextMenu || renamingPage || deletingPage)
                 ? 'opacity-100 scale-100 shadow-xl'
                 : 'opacity-90 hover:opacity-100 hover:scale-105 hover:shadow-2xl'
             } ${
@@ -195,7 +208,7 @@ export const GridPageIndicator: React.FC<GridPageIndicatorProps> = ({
             )}
 
             {/* Add Desktop Page Button */}
-            {onAddPage && (
+            {!isPageLocked && onAddPage && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -217,7 +230,7 @@ export const GridPageIndicator: React.FC<GridPageIndicatorProps> = ({
       )}
 
       {/* Context Menu for Page Portaled Directly to document.body (Outside transform container!) */}
-      {contextMenu &&
+      {!isPageLocked && contextMenu &&
         createPortal(
           <div
             ref={menuRef}
@@ -275,7 +288,7 @@ export const GridPageIndicator: React.FC<GridPageIndicatorProps> = ({
         )}
 
       {/* Rename Dialog Modal Portaled Directly to document.body (Outside transform container!) */}
-      {renamingPage &&
+      {!isPageLocked && renamingPage &&
         createPortal(
           <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 pointer-events-auto">
             <div
@@ -336,13 +349,13 @@ export const GridPageIndicator: React.FC<GridPageIndicatorProps> = ({
 
       {/* Delete Confirmation Modal */}
       <ConfirmModal
-        isOpen={Boolean(deletingPage)}
+        isOpen={!isPageLocked && Boolean(deletingPage)}
         title={t('deleteDesktopPage', settings.language)}
         message={t('confirmDeletePage', settings.language)}
         confirmText={t('deleteDesktopPage', settings.language)}
         cancelText={t('cancel', settings.language)}
         onConfirm={() => {
-          if (deletingPage) {
+          if (!isPageLockedRef.current && deletingPage) {
             onDeletePage(deletingPage.id);
             setDeletingPage(null);
           }

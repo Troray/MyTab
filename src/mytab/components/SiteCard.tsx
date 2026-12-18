@@ -30,6 +30,7 @@ interface SiteCardProps {
   customHeight?: number | string;
   disableInternalDrag?: boolean;
   isEditing?: boolean;
+  isPageLocked?: boolean;
   onApplySizeToAll?: (siteId: string) => void;
   onEdit: (site: SiteItem) => void;
   onDelete: (siteId: string) => void;
@@ -56,6 +57,7 @@ export const SiteCard = React.memo(React.forwardRef<HTMLDivElement, SiteCardProp
   customHeight,
   disableInternalDrag,
   isEditing = false,
+  isPageLocked = false,
   onApplySizeToAll,
   onEdit,
   onDelete,
@@ -72,6 +74,10 @@ export const SiteCard = React.memo(React.forwardRef<HTMLDivElement, SiteCardProp
   const hasDragged = useRef(false);
   const lastClickTime = useRef(0);
   const [cardDims, setCardDims] = useState<{ w: number; h: number }>({ w: 100, h: 100 });
+
+  useEffect(() => {
+    if (isPageLocked) setMenuPos(null);
+  }, [isPageLocked]);
 
   useEffect(() => {
     if (!menuPos) return;
@@ -160,6 +166,7 @@ export const SiteCard = React.memo(React.forwardRef<HTMLDivElement, SiteCardProp
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (isPageLocked) return;
     const menuWidth = 180;
     const menuHeight = 160;
     const x = Math.min(e.clientX, window.innerWidth - menuWidth - 8);
@@ -207,7 +214,7 @@ export const SiteCard = React.memo(React.forwardRef<HTMLDivElement, SiteCardProp
   }, [disableInternalDrag]);
 
   const handleDragStartInternal = (e: React.DragEvent<HTMLDivElement>) => {
-    if (disableInternalDrag) return;
+    if (isPageLocked || disableInternalDrag) return;
     setMenuPos(null);
     if (e.currentTarget) {
       const w = e.currentTarget.offsetWidth;
@@ -370,18 +377,18 @@ export const SiteCard = React.memo(React.forwardRef<HTMLDivElement, SiteCardProp
       ref={setCardRef}
       data-site-card="true"
       data-tour={index === 0 ? "site-card" : undefined}
-      draggable={!disableInternalDrag}
+      draggable={!isPageLocked && !disableInternalDrag}
       onDragStart={handleDragStartInternal}
       onDragOver={(e) => {
-        if (disableInternalDrag) return;
+        if (isPageLocked || disableInternalDrag) return;
         e.preventDefault();
         onDragOver(e, site.id);
       }}
       onDrop={(e) => {
-        if (disableInternalDrag) return;
+        if (isPageLocked || disableInternalDrag) return;
         onDrop(e, site.id);
       }}
-      onDragEnd={disableInternalDrag ? undefined : onDragEnd}
+      onDragEnd={isPageLocked || disableInternalDrag ? undefined : onDragEnd}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -857,7 +864,7 @@ export const SiteCard = React.memo(React.forwardRef<HTMLDivElement, SiteCardProp
       )}
 
       {/* Custom Desktop Context Menu (Triggered by Right-Click) */}
-      {menuPos && typeof document !== 'undefined' && createPortal(
+      {!isPageLocked && menuPos && typeof document !== 'undefined' && createPortal(
         <div
           ref={menuRef}
           onClick={(e) => e.stopPropagation()}
@@ -940,7 +947,7 @@ export const SiteCard = React.memo(React.forwardRef<HTMLDivElement, SiteCardProp
           <div className={`my-1 border-t ${isLight ? 'border-black/5' : 'border-white/10'}`} />
 
           {/* 4. Edit Mode: Apply this card's size to all cards */}
-          {isEditing && onApplySizeToAll && (
+          {!isPageLocked && isEditing && onApplySizeToAll && (
             <button
               type="button"
               onClick={(e) => {
@@ -956,7 +963,7 @@ export const SiteCard = React.memo(React.forwardRef<HTMLDivElement, SiteCardProp
           )}
 
           {/* 5. Move to another desktop options */}
-          {gridPages && gridPages.length > 1 && onMoveSiteToPage && (() => {
+          {!isPageLocked && gridPages && gridPages.length > 1 && onMoveSiteToPage && (() => {
             const currentDesktopId =
               currentPageId ||
               (site.pageId && gridPages.some((p) => p.id === site.pageId) ? site.pageId : undefined) ||
@@ -998,40 +1005,44 @@ export const SiteCard = React.memo(React.forwardRef<HTMLDivElement, SiteCardProp
           })()}
 
           {/* 6. Edit Site */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setMenuPos(null);
-              onEdit(site);
-            }}
-            className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
-              isLight
-                ? 'text-slate-700 hover:bg-black/5 hover:text-slate-900'
-                : 'text-white/80 hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            <Edit2 className="w-3.5 h-3.5 shrink-0" />
-            <span>{t('editSite', settings.language)}</span>
-          </button>
+          {!isPageLocked && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenuPos(null);
+                onEdit(site);
+              }}
+              className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
+                isLight
+                  ? 'text-slate-700 hover:bg-black/5 hover:text-slate-900'
+                  : 'text-white/80 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Edit2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('editSite', settings.language)}</span>
+            </button>
+          )}
 
           {/* 7. Delete Site */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setMenuPos(null);
-              onDelete(site.id);
-            }}
-            className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
-              isLight
-                ? 'text-red-600 hover:bg-red-50'
-                : 'text-red-400 hover:bg-red-500/10'
-            }`}
-          >
-            <Trash2 className="w-3.5 h-3.5 shrink-0" />
-            <span>{t('deleteSite', settings.language)}</span>
-          </button>
+          {!isPageLocked && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenuPos(null);
+                onDelete(site.id);
+              }}
+              className={`flex items-center gap-2.5 w-full px-3 py-2 text-left transition-colors cursor-pointer ${
+                isLight
+                  ? 'text-red-600 hover:bg-red-50'
+                  : 'text-red-400 hover:bg-red-500/10'
+              }`}
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('deleteSite', settings.language)}</span>
+            </button>
+          )}
         </div>,
         document.body
       )}

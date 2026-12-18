@@ -14,6 +14,7 @@ interface CategoryBoardProps {
   resolvedColors?: ResolvedTextColors;
   isLight?: boolean;
   isEditing?: boolean;
+  isPageLocked?: boolean;
   onOpenSite: (url: string) => void;
   onEditSite: (site: SiteItem) => void;
   onDeleteSite: (siteId: string) => void;
@@ -31,6 +32,7 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
   resolvedColors,
   isLight: propsIsLight,
   isEditing = false,
+  isPageLocked = false,
   onOpenSite,
   onEditSite,
   onDeleteSite,
@@ -40,6 +42,7 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
   onDeleteCategory,
   onReorderSites,
 }) => {
+  const canEdit = isEditing && !isPageLocked;
   const isLight =
     propsIsLight !== undefined
       ? propsIsLight
@@ -101,24 +104,32 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
   }, [categories, sites, settings.language]);
 
   const handleSaveCategory = useCallback((catId: string | null, data: { name: string; showInAll: boolean; color?: string }) => {
+    if (isPageLocked) return;
     if (catId) {
       onUpdateCategory(catId, data);
     } else {
       onAddCategory(data);
     }
-  }, [onUpdateCategory, onAddCategory]);
+  }, [isPageLocked, onUpdateCategory, onAddCategory]);
+
+  const handleDeleteCategory = useCallback((catId: string, deleteSites?: boolean) => {
+    if (isPageLocked) return;
+    onDeleteCategory(catId, deleteSites);
+  }, [isPageLocked, onDeleteCategory]);
 
   const handleOpenEditCategoryModal = useCallback((cat: Category) => {
+    if (isPageLocked) return;
     setModalCategory(cat);
-  }, []);
+  }, [isPageLocked]);
 
   const handleOpenDeleteCategoryModal = useCallback((catId: string) => {
+    if (isPageLocked) return;
     const target = categories.find((c) => c.id === catId);
     if (target) {
       setConfirmingDeleteCategory(target);
       setDeleteCategorySites(false);
     }
-  }, [categories]);
+  }, [categories, isPageLocked]);
 
   // Drag and Drop state across columns
   const [draggingSiteId, setDraggingSiteId] = useState<string | null>(null);
@@ -139,11 +150,13 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
   const rafRef = useRef<number | null>(null);
 
   const updateDropTarget = useCallback((target: { categoryId: string; index: number } | null) => {
+    if (!canEdit) return;
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
     }
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = null;
+      if (!canEdit) return;
       const current = dropTargetRef.current;
       if (
         (current === null && target === null) ||
@@ -153,16 +166,18 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
       }
       setDropTarget(target);
     });
-  }, []);
+  }, [canEdit]);
 
   const handleDragStart = useCallback((e: React.DragEvent, siteId: string, categoryId: string) => {
+    if (!canEdit) return;
     e.dataTransfer.setData('text/plain', siteId);
     e.dataTransfer.effectAllowed = 'move';
     setDraggingSiteId(siteId);
     setDraggingSourceCatId(categoryId);
-  }, []);
+  }, [canEdit]);
 
   const handleDragOverSite = useCallback((e: React.DragEvent, targetSiteId: string, categoryId: string, index: number) => {
+    if (!canEdit) return;
     const currentDragId = draggingSiteIdRef.current;
     if (!currentDragId) return;
 
@@ -208,9 +223,10 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
     }
 
     updateDropTarget({ categoryId, index: insertIndex });
-  }, [sitesByCategory, updateDropTarget]);
+  }, [canEdit, sitesByCategory, updateDropTarget]);
 
   const handleDragOverColumn = useCallback((e: React.DragEvent, categoryId: string) => {
+    if (!canEdit) return;
     if (!draggingSiteIdRef.current) return;
     const colSites = sitesByCategory.get(categoryId) || [];
 
@@ -238,7 +254,7 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
     }
 
     updateDropTarget({ categoryId, index: targetIdx });
-  }, [sitesByCategory, updateDropTarget]);
+  }, [canEdit, sitesByCategory, updateDropTarget]);
 
   const handleDragEnd = useCallback(() => {
     if (rafRef.current !== null) {
@@ -260,6 +276,10 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
 
   const handleDrop = useCallback((e: React.DragEvent, targetCategoryId: string) => {
     e.preventDefault();
+    if (!canEdit) {
+      handleDragEnd();
+      return;
+    }
     const currentDragId = draggingSiteIdRef.current;
     const currentSourceCatId = draggingSourceCatIdRef.current;
     const currentDrop = dropTargetRef.current;
@@ -323,7 +343,16 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
     } catch (err) {
       console.warn('[MyTab] BoardColumn: Failed to persist reorder after drop:', err);
     }
-  }, [sites, sitesByCategory, onReorderSites, handleDragEnd]);
+  }, [canEdit, sites, sitesByCategory, onReorderSites, handleDragEnd]);
+
+  useEffect(() => {
+    if (isPageLocked) {
+      handleDragEnd();
+      setModalCategory(undefined);
+      setConfirmingDeleteCategory(null);
+      setDeleteCategorySites(false);
+    }
+  }, [isPageLocked, handleDragEnd]);
 
   const cols = settings.boardColumnsPerRow || 5;
   const gap = settings.boardCardGap ?? 16;
@@ -382,7 +411,7 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
       });
     });
 
-    if (isEditing) {
+    if (canEdit) {
       const addColIndex = boardCategories.length % columnCount;
       result[addColIndex].push({
         type: 'add',
@@ -390,7 +419,7 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
     }
 
     return result;
-  }, [boardCategories, effectiveCols, isEditing]);
+  }, [boardCategories, effectiveCols, canEdit]);
 
   const activeColumns = useMemo(() => {
     return columnData.filter((col) => col.length > 0);
@@ -447,6 +476,7 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
                     resolvedColors={resolvedColors}
                     isLight={isLight}
                     isEditing={isEditing}
+                    isPageLocked={isPageLocked}
                     draggingSiteId={draggingSiteId}
                     dropTarget={dropTarget?.categoryId === item.category.id ? dropTarget : null}
                     onDragStart={handleDragStart}
@@ -468,7 +498,10 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
                 return (
                   <div key="add-category-btn" className="w-full animate-fade-in">
                     <button
-                      onClick={() => setModalCategory(null)}
+                      onClick={() => {
+                        if (isPageLocked) return;
+                        setModalCategory(null);
+                      }}
                       className={`w-full min-h-[140px] flex flex-col items-center justify-center gap-2 rounded-2xl p-5 border border-dashed duration-0 hover:scale-[1.01] cursor-pointer group/add ${
                         isLight
                           ? 'border-black/15 hover:border-black/30 hover:bg-white/50 text-slate-500 hover:text-slate-900'
@@ -500,20 +533,20 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
       </div>
 
       {/* Category Modal */}
-      {modalCategory !== undefined && (
+      {modalCategory !== undefined && !isPageLocked && (
         <CategoryModal
           isOpen={true}
           category={modalCategory}
           settings={settings}
           onClose={() => setModalCategory(undefined)}
           onSave={handleSaveCategory}
-          onDelete={onDeleteCategory}
+          onDelete={handleDeleteCategory}
           siteCount={modalCategory ? (sitesByCategory.get(modalCategory.id)?.length || 0) : 0}
         />
       )}
 
       {/* Delete Category Confirmation Modal */}
-      {confirmingDeleteCategory && (() => {
+      {confirmingDeleteCategory && !isPageLocked && (() => {
         const catSiteCount = sitesByCategory.get(confirmingDeleteCategory.id)?.length || 0;
         return (
           <ConfirmModal
@@ -529,7 +562,8 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
             language={settings.language}
             isLight={isLight}
             onConfirm={() => {
-              onDeleteCategory(confirmingDeleteCategory.id, deleteCategorySites);
+              if (isPageLocked) return;
+              handleDeleteCategory(confirmingDeleteCategory.id, deleteCategorySites);
               setConfirmingDeleteCategory(null);
               setDeleteCategorySites(false);
             }}
@@ -553,7 +587,10 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
                 <input
                   type="checkbox"
                   checked={deleteCategorySites}
-                  onChange={(e) => setDeleteCategorySites(e.target.checked)}
+                  onChange={(e) => {
+                    if (isPageLocked) return;
+                    setDeleteCategorySites(e.target.checked);
+                  }}
                   className="mt-0.5 rounded border-slate-400 text-red-600 focus:ring-red-500/50 cursor-pointer"
                 />
                 <div className="space-y-0.5 text-xs">
@@ -574,22 +611,27 @@ export const CategoryBoard: React.FC<CategoryBoardProps> = React.memo(({
       })()}
 
       {/* Empty State when no categories and no sites exist and not in editing mode */}
-      {boardCategories.length === 0 && !isEditing && (
+      {boardCategories.length === 0 && !canEdit && (
         <div className="w-full py-16 flex flex-col items-center justify-center text-center animate-fade-in gap-3">
           <p className={`text-sm select-none ${isLight ? 'text-slate-500' : 'text-white/50'}`}>
             {t('emptyCategorySites', settings.language)}
           </p>
-          <button
-            onClick={() => setModalCategory(null)}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
+          {!isPageLocked && (
+            <button
+              onClick={() => {
+                if (isPageLocked) return;
+                setModalCategory(null);
+              }}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
               isLight
                 ? 'bg-black/5 hover:bg-black/10 border-black/10 text-slate-700'
                 : 'bg-white/10 hover:bg-white/15 border-white/15 text-white'
             }`}
           >
             <FolderPlus className="w-4 h-4" />
-            <span>{t('addCategory', settings.language)}</span>
-          </button>
+              <span>{t('addCategory', settings.language)}</span>
+            </button>
+          )}
         </div>
       )}
     </div>
